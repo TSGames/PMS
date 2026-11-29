@@ -79,6 +79,23 @@ async function upload(page, files) {
   await expect(page.locator('.galerie-admin-item')).toHaveCount(files.length, { timeout: 15000 });
 }
 
+/**
+ * The mock template is not made for phones: no viewport meta tag and a
+ * fixed table layout. Responsive templates such as the one of
+ * maennerchor.net have the tag and turn table cells into blocks below
+ * 600 px (the gallery must work inside that, so the rule is copied here).
+ */
+const PHONE_HEAD = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+  + '<style>@media (max-width: 600px) { table, tbody, tr, td { display: block; width: auto !important; } }</style>';
+
+async function withViewportMeta(page) {
+  await page.route(/index\.php/, async (route) => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace('<head>', '<head>' + PHONE_HEAD);
+    await route.fulfill({ response, body: html });
+  });
+}
+
 test.beforeEach(async ({ page }) => {
   resetDatabase();
   await login(page, 'admin');
@@ -190,6 +207,7 @@ test('Handy: drei Spalten, Wischen blättert, nach unten wischen schließt', asy
 
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
   const page = await context.newPage();
+  await withViewportMeta(page);
   await page.goto('index.php?item=2');
   const tiles = page.locator('.galerie-grid a');
   await expect(tiles).toHaveCount(4);
@@ -198,8 +216,8 @@ test('Handy: drei Spalten, Wischen blättert, nach unten wischen schließt', asy
   expect(boxes[3].y).toBeGreaterThan(boxes[0].y + boxes[0].height - 2);
   expect(Math.abs(boxes[0].width - boxes[0].height)).toBeLessThan(2); // square tiles
 
-  await tiles.first().tap();
-  await expect(page.locator('.pswp__counter')).toHaveText('1 / 4');
+  await tiles.nth(1).tap();
+  await expect(page.locator('.pswp__counter')).toHaveText('2 / 4');
   await expect(page.locator('html[data-galerie-lightbox=open]')).toHaveCount(1);
 
   const swipe = async (fromX, fromY, toX, toY) => {
@@ -213,7 +231,7 @@ test('Handy: drei Spalten, Wischen blättert, nach unten wischen schließt', asy
   };
 
   await swipe(320, 420, 60, 420);
-  await expect(page.locator('.pswp__counter')).toHaveText('2 / 4');
+  await expect(page.locator('.pswp__counter')).toHaveText('3 / 4');
   await swipe(195, 300, 195, 700);
   await expect(page.locator('.pswp')).toHaveCount(0);
   await context.close();
