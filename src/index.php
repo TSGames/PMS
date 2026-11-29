@@ -1231,7 +1231,7 @@ if(/*$_SERVER['QUERY_STRING']=="" && */!$action && !$cat && !$subcat && !$item &
             
             if($item_edit_mode)
             {
-                // Mit [php]-Bloecken nur TinyMCE: Quill wuerde sie beim Speichern zerstoeren
+                // TinyMCE for anything Quill would destroy on save (tables, divs, [php], ...)
                 \Pms\Support\Editor::requireTinymceFor((string)from_db("item",$item,"content"));
                 $content.=get_editor("edit_content",500);
             }

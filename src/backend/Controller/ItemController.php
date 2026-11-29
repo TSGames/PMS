@@ -195,7 +195,7 @@ final class ItemController extends Controller
         $name = $isEdit ? (string)$item->name : $values['name'];
         $description = $isEdit ? (string)$item->description : '';
         $content = $isEdit ? (string)$item->content : '';
-        // Mit [php]-Blöcken nur TinyMCE: Quill würde sie beim Speichern zerstören
+        // TinyMCE for anything Quill would destroy on save (tables, divs, [php], ...)
         Editor::requireTinymceFor($content);
         $sort = $isEdit ? (int)$item->sort : ($values['sort'] > 0 ? $values['sort'] : 1000);
         $link = $isEdit ? (string)$item->link : '';

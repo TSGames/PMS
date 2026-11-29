@@ -123,6 +123,35 @@ test('B33: Ein Inhalt ohne Skript-Blöcke behält Quill', async ({ page }) => {
   await expect(page.locator('.ql-editor')).toBeVisible();
 });
 
+test('Inhalte mit Tabellen und div-Blöcken bekommen TinyMCE und behalten sie beim Speichern', async ({ page }) => {
+  // Quill zerlegte so die Startseite: div-Blöcke samt Platzhaltern weg,
+  // die News-Tabelle in Stücke geschnitten, Schriftgrößen verloren
+  const html = '<div class="probenplan" style="text-align: center;">#probenplan_chor#<br><br><a href="?item=81">Probenpläne</a></div>'
+    + '<table class="contentborder news-main-page" border="0" align="center"><tbody><tr><td><p>#aktuelle_news</p><p><em>Weitere News</em></p></td></tr></tbody></table>'
+    + '<p><span style="font-size: small;">Liederliste</span></p>';
+  require('child_process').execFileSync('php', ['-r', `
+    $d = new SQLite3(getenv("PMS_MOCK_DB") ?: "/var/db/default.sqlite");
+    $s = $d->prepare("UPDATE item SET content = :c WHERE id = 2");
+    $s->bindValue(":c", $argv[1]);
+    $s->execute();
+  `, html]);
+
+  await page.goto('admin/inhalte?edit=2&editor=1&editorengine=quill');
+  await expect(page.locator('.tox-tinymce')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.ql-editor')).toHaveCount(0);
+  await page.waitForFunction(() => window.tinymce?.activeEditor?.initialized === true);
+  await submit(page, '#item_button1');
+
+  const saved = require('child_process').execFileSync('php', ['-r', `
+    $d = new SQLite3(getenv("PMS_MOCK_DB") ?: "/var/db/default.sqlite");
+    echo $d->querySingle("SELECT content FROM item WHERE id = 2");
+  `], { encoding: 'utf8' });
+  expect(saved).toContain('<div class="probenplan"');
+  expect(saved).toContain('#probenplan_chor#');
+  expect(saved).toMatch(/<td>\s*<p>#aktuelle_news<\/p>\s*<p><em>Weitere News<\/em><\/p>\s*<\/td>/);
+  expect(saved).toContain('font-size: small');
+});
+
 test('B33: Bearbeiten auf der Seite nimmt für [php]-Inhalte TinyMCE', async ({ page }) => {
   await page.goto('index.php?item=13&edit=true');
   await expect(page.locator('.tox-tinymce')).toBeVisible({ timeout: 15000 });
