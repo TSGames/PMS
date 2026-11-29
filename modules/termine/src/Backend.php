@@ -359,7 +359,7 @@ final class Backend extends Controller
             Errors::add('name', 'Bitte geben Sie einen Namen an.');
         }
         if (!Events::validSlug($slug)) {
-            Errors::add('slug', 'Nur Kleinbuchstaben, Ziffern und „_“; nicht „' . implode('“, „', Events::RESERVED_SLUGS) . '“.');
+            Errors::add('slug', 'Nur Kleinbuchstaben, Ziffern und „_“; nicht „' . implode('“, „', Events::RESERVED_SLUGS) . '“ und nicht mit „kalender_“ am Anfang.');
         } elseif (($other = Events::groupBySlug($slug)) !== null && (int)$other->id !== $id) {
             Errors::add('slug', 'Diese Kennung hat bereits die Gruppe „' . $other->name . '“.');
         }
@@ -399,7 +399,7 @@ final class Backend extends Controller
             ])
             . Form::field('Veranstaltungen von', Html::select('events_from', $others, $group !== null ? (int)$group->events_from : 0, ['id' => 'events_from']), [
                 'name' => 'events_from',
-                'hint' => 'Hat diese Gruppe keine eigene kommende Veranstaltung, zeigt ihre Kurzfassung die nächste dieser Gruppe.',
+                'hint' => 'Die Veranstaltungen dieser Gruppe erscheinen zusätzlich in Liste, Kalender und Kurzfassung - ihre Proben nicht.',
             ])
             . Form::field('Sortierung', Html::input('sort', $group !== null ? (int)$group->sort : 1000, ['id' => 'sort', 'type' => 'number']), [
                 'name' => 'sort',
@@ -421,7 +421,8 @@ final class Backend extends Controller
             $rows[] = [
                 ((string)$group->color === '' ? '' : '<span class="member-color" style="background:' . Html::e((string)$group->color) . '"></span> ')
                     . Html::e((string)$group->name),
-                '<code>#probenplan_' . Html::e((string)$group->slug) . '#</code><br><code>#termine_' . Html::e((string)$group->slug) . '#</code>',
+                '<code>#probenplan_' . Html::e((string)$group->slug) . '#</code><br><code>#termine_' . Html::e((string)$group->slug) . '#</code>'
+                    . '<br><code>#termine_kalender_' . Html::e((string)$group->slug) . '#</code>',
                 $from === null ? '' : Html::e((string)$from->name),
                 (string)(int)$group->sort,
                 Components::actions(
@@ -433,7 +434,7 @@ final class Backend extends Controller
 
         return Components::pageHeader(
             'Termine',
-            'Jede Gruppe hat eigene Platzhalter: #probenplan_…# für die zwei Sätze mit nächster Singstunde und nächstem Termin, #termine_…# für ihre kommenden Termine.',
+            'Jede Gruppe hat eigene Platzhalter: #probenplan_…# für die zwei Sätze mit nächster Singstunde und nächstem Termin, #termine_…# für ihre kommenden Termine, #termine_kalender_…# für ihren Kalender. Unter „Veranstaltungen von“ übernimmt eine Gruppe zusätzlich die Veranstaltungen einer anderen.',
             Components::primary('Neue Gruppe', $this->url(['new_group' => 'yes']))
         )
             . $this->tabs('groups')

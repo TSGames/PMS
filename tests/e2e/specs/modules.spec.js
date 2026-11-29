@@ -256,7 +256,7 @@ test('Termine: Kennungen von Gruppen werden geprüft', async ({ page }) => {
   await enableModule(page, 'Termine');
   await createGroup(page, 'Chorgemeinschaft', 'chor');
 
-  for (const slug of ['chor', 'liste', 'Mit Leerzeichen']) {
+  for (const slug of ['chor', 'liste', 'kalender_chor', 'Mit Leerzeichen']) {
     await page.goto('admin/modul/termine?new_group=yes');
     await page.fill('#name', 'Andere');
     await page.fill('#slug', slug);
@@ -269,6 +269,51 @@ test('Termine: Kennungen von Gruppen werden geprüft', async ({ page }) => {
   await page.fill('#name', 'Sängerkranz Möckers');
   await submit(page, 'input[name="group"]');
   expect(sql("SELECT slug FROM mod_termine_group WHERE name = 'Sängerkranz Möckers'")).toBe('saengerkranz_moeckers');
+});
+
+test('Termine: Liste, Kalender und Kurzfassung erben die Veranstaltungen der Elterngruppe', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  exec(`INSERT INTO mod_termine_group (id, name, slug, sort, events_from) VALUES
+    (1, 'Sängerkranz', 'saengerkranz', 10, 0), (2, 'Bergfreunde', 'bergfreunde', 20, 1)`);
+  // Proben und Fest morgen; der Kalender wird auf diesen Monat gestellt
+  const morgen = inDays(1);
+  exec(`INSERT INTO mod_termine_event (id, typ, datum, uhrzeit, ort, titel) VALUES
+    (1, 'probe', '${morgen}', '', 'Wernshausen', ''),
+    (2, 'veranstaltung', '${morgen}', '16:00', '', 'Saengerkranz-Fest'),
+    (3, 'probe', '${morgen}', '', 'Schmalkalden', ''),
+    (4, 'veranstaltung', '${inDays(40)}', '18:00', '', 'Bergfreunde-Wanderung')`);
+  exec('INSERT INTO mod_termine_event_group (event, grp) VALUES (1, 1), (2, 1), (3, 2), (4, 2)');
+  exec(`UPDATE item SET content = '<div id="l">#termine_bergfreunde#</div><div id="k">#termine_kalender_bergfreunde#</div>'
+    || '<div id="ks">#termine_kalender_saengerkranz#</div><div id="p">#probenplan_bergfreunde#</div><div id="x">#termine_kalender_gibtsnicht#</div>' WHERE id = 2`);
+
+  await page.goto(`index.php?item=2&termine_monat=${morgen.slice(0, 7)}`);
+
+  // Liste: eigene Probe und Veranstaltung, dazu das geerbte Fest - nicht die geerbte Probe
+  const liste = page.locator('#l tbody');
+  await expect(liste).toContainText('Schmalkalden');
+  await expect(liste).toContainText('Bergfreunde-Wanderung');
+  await expect(liste).toContainText('Saengerkranz-Fest');
+  await expect(liste).not.toContainText('Wernshausen');
+
+  // Kalender der Bergfreunde: dieselbe Menge
+  const kalender = page.locator('#k .termine-kalender');
+  await expect(kalender).toBeVisible();
+  await expect(kalender).toContainText('Saengerkranz-Fest');
+  await expect(kalender.locator('.termine-eintrag.termin-probe')).toHaveCount(1);
+
+  // Kalender des Sängerkranzes: wird ersetzt und zeigt nur dessen Termine
+  const kalenderSk = page.locator('#ks .termine-kalender');
+  await expect(kalenderSk).toBeVisible();
+  await expect(kalenderSk).toContainText('Saengerkranz-Fest');
+  await expect(kalenderSk).not.toContainText('Bergfreunde-Wanderung');
+  await expect(page.locator('body')).not.toContainText('#termine_kalender_saengerkranz#');
+
+  // Kurzfassung: der früheste aus eigenen und geerbten Veranstaltungen
+  await expect(page.locator('#p .probenplan-termin')).toContainText('16 Uhr: Saengerkranz-Fest');
+
+  // Unbekannte Gruppe im Kalender-Platzhalter: Hinweis statt rohem Text
+  await expect(page.locator('#x')).toContainText('Für #termine_kalender_gibtsnicht# gibt es keine Gruppe.');
+  await expectNoPhpError(page);
 });
 
 test('Termine: duplizieren ohne Sicherheitstoken wird abgewiesen', async ({ page }) => {
@@ -312,8 +357,8 @@ test('Termine: Website zeigt nächste Termine, Liste, Archiv, Kalender und Termi
   const bergfreunde = page.locator('.mod-termine').last().locator('tbody tr');
   await expect(bergfreunde).toHaveCount(1);
   await expect(bergfreunde).toContainText('Möckers');
-  // Eine unbekannte Gruppe bleibt als Text stehen
-  await expect(page.locator('body')).toContainText('#termine_unbekannt#');
+  // Eine unbekannte Gruppe ergibt einen Hinweis statt des rohen Platzhalters
+  await expect(page.locator('body')).toContainText('Für #termine_unbekannt# gibt es keine Gruppe.');
 
   await page.click('text=Nächster Monat');
   await expect(page).toHaveURL(/termine_monat=\d{4}-\d{2}/);

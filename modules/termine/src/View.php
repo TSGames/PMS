@@ -85,16 +85,18 @@ final class View
     }
 
     /**
-     * #termine_<group># - upcoming entries of one group.
-     *
-     * Returns null for an unknown group, so the placeholder stays visible
-     * as text instead of silently disappearing.
+     * #termine_<group># - upcoming entries of one group, including the
+     * events inherited through "events_from".
      */
     public static function groupList(string $slug): ?string
     {
+        // Belongs to the calendar pattern, which runs first; never a group
+        if (str_starts_with($slug, 'kalender_')) {
+            return null;
+        }
         $group = Events::groupBySlug($slug);
         if ($group === null) {
-            return null;
+            return self::unknownGroup('termine_' . $slug);
         }
 
         $events = Events::upcoming((int)$group->id, 12);
@@ -107,21 +109,19 @@ final class View
      * #probenplan_<group># - "Die nächste Singstunde ist am Freitag, dem
      * 04.12.2026 in Wernshausen" and "Nächster Termin ist am …: 16 Uhr: …".
      *
-     * A group without an upcoming event of its own shows the next event of
-     * the group set under "events_from". Returns null for an unknown group.
+     * The next event is the earliest of the group's own events and those
+     * inherited through "events_from" - the same set the list and the
+     * calendar show.
      */
     public static function summary(string $slug): ?string
     {
         $group = Events::groupBySlug($slug);
         if ($group === null) {
-            return null;
+            return self::unknownGroup('probenplan_' . $slug);
         }
 
         $rehearsal = Events::nextOf('probe', (int)$group->id);
         $event = Events::nextOf('veranstaltung', (int)$group->id);
-        if ($event === null && (int)$group->events_from > 0 && (int)$group->events_from !== (int)$group->id) {
-            $event = Events::nextOf('veranstaltung', (int)$group->events_from);
-        }
 
         if ($rehearsal === null && $event === null) {
             return '<div class="probenplan-kurz"><p>Der aktuelle Probenplan erscheint hier in Kürze.</p></div>';
@@ -147,8 +147,36 @@ final class View
         return $html . '</div>';
     }
 
-    /** #termine_kalender# - one month as a grid, with links to the neighbouring months. */
-    public static function calendar(): string
+    /**
+     * #termine_kalender_<group># - the calendar of one group, including
+     * the events inherited through "events_from".
+     */
+    public static function groupCalendar(string $slug): ?string
+    {
+        $group = Events::groupBySlug($slug);
+        if ($group === null) {
+            return self::unknownGroup('termine_kalender_' . $slug);
+        }
+        return self::calendar((int)$group->id, (string)$group->slug);
+    }
+
+    /**
+     * Note for a placeholder whose group does not exist (a typo, or the group
+     * was renamed). Logged, so the cause shows up without opening the page.
+     */
+    private static function unknownGroup(string $placeholder): string
+    {
+        error_log('PMS module termine: no group for placeholder #' . $placeholder . '#');
+        return '<p class="termine-leer">Termine: Für #' . self::e($placeholder) . '# gibt es keine Gruppe.</p>';
+    }
+
+    /**
+     * #termine_kalender# - one month as a grid, with links to the neighbouring months.
+     *
+     * @param int    $groupId Restrict to a group, or 0 for all
+     * @param string $slug    Group id, so several calendars on one page get distinct anchors
+     */
+    public static function calendar(int $groupId = 0, string $slug = ''): string
     {
         $requested = (string)($_GET[self::MONTH_PARAM] ?? '');
         $month = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $requested) === 1 ? $requested : substr(Events::today(), 0, 7);
@@ -159,15 +187,16 @@ final class View
         }
 
         $byDay = [];
-        foreach (Events::ofMonth($month) as $event) {
+        foreach (Events::ofMonth($month, $groupId) as $event) {
             $byDay[(int)substr((string)$event->datum, 8, 2)][] = $event;
         }
 
-        $html = '<section class="termine-kalender" id="termine-kalender">'
+        $anchor = 'termine-kalender' . ($slug === '' ? '' : '-' . $slug);
+        $html = '<section class="termine-kalender" id="' . self::e($anchor) . '">'
             . '<div class="termine-kalender-kopf">'
-            . '<a href="' . self::monthUrl($first->modify('-1 month')->format('Y-m')) . '">&lsaquo; Vorheriger Monat</a>'
+            . '<a href="' . self::monthUrl($first->modify('-1 month')->format('Y-m'), $anchor) . '">&lsaquo; Vorheriger Monat</a>'
             . '<strong>' . Events::MONTHS[(int)$first->format('n')] . ' ' . $first->format('Y') . '</strong>'
-            . '<a href="' . self::monthUrl($first->modify('+1 month')->format('Y-m')) . '">Nächster Monat &rsaquo;</a>'
+            . '<a href="' . self::monthUrl($first->modify('+1 month')->format('Y-m'), $anchor) . '">Nächster Monat &rsaquo;</a>'
             . '</div><table><thead><tr>';
         foreach (['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] as $weekday) {
             $html .= '<th scope="col">' . $weekday . '</th>';
@@ -253,14 +282,14 @@ final class View
     }
 
     /** Address of the current page showing another month, escaped for an attribute. */
-    private static function monthUrl(string $month): string
+    private static function monthUrl(string $month, string $anchor): string
     {
         $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
         $path = (string)parse_url($uri, PHP_URL_PATH);
         parse_str((string)parse_url($uri, PHP_URL_QUERY), $query);
         $query[self::MONTH_PARAM] = $month;
 
-        return self::e($path . '?' . http_build_query($query) . '#termine-kalender');
+        return self::e($path . '?' . http_build_query($query) . '#' . $anchor);
     }
 
     private static function e(string $value): string

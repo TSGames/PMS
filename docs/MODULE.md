@@ -50,8 +50,8 @@ Gruppen, die sie betreffen. Nur Veranstaltungen tragen einen Titel.
 **Gruppen** legen Sie unter „Gruppen“ an, beliebig viele (etwa je eine für
 jeden Chor). Jede Gruppe hat eine Kennung, aus der ihre Platzhalter
 entstehen, und optional eine Farbe. Unter „Veranstaltungen von“ lässt sich
-eine andere Gruppe wählen: Hat die Gruppe keine eigene kommende
-Veranstaltung, zeigt ihre Kurzfassung die nächste der anderen.
+eine andere Gruppe wählen: Deren Veranstaltungen (nicht ihre Proben)
+erscheinen dann zusätzlich in Liste, Kalender und Kurzfassung der Gruppe.
 
 **Orte** unter „Orte“ erscheinen als Vorschlag im Formular; ein Ort mit
 Farbe erscheint auf der Website in dieser Farbe (etwa Wernshausen rot,
@@ -64,6 +64,7 @@ Möckers blau).
 | `#termine_liste#` | kommende Termine als Tabelle, vergangene eingeklappt darunter |
 | `#termine_kalender#` | einen Monat als Kalender, mit Verweisen auf die Nachbarmonate |
 | `#termine_<kennung>#` | die kommenden Termine einer Gruppe |
+| `#termine_kalender_<kennung>#` | der Kalender einer Gruppe |
 | `#probenplan_<kennung>#` | zwei Sätze: nächste Singstunde und nächster Termin einer Gruppe |
 
 Mit den Kennungen `chor` und `bergfreunde` ersetzen `#probenplan_chor#`
@@ -71,8 +72,9 @@ und `#probenplan_bergfreunde#` die bisherigen Variablen
 `#probenplan_verarbeiten` und `#probenplan_bergfreunde_verarbeiten` mit
 demselben Wortlaut („Die nächste Singstunde ist am Freitag, dem 04.12.2026
 in Wernshausen“ / „Nächster Termin ist am …: 16 Uhr: …“). Ein Platzhalter
-mit unbekannter Kennung bleibt als Text stehen. Die Kennungen `naechste`,
-`liste` und `kalender` sind vergeben.
+mit unbekannter Kennung zeigt einen Hinweis und steht im Protokoll. Die
+Kennungen `naechste`, `liste` und `kalender` sind vergeben, ebenso alles,
+was mit `kalender_` beginnt.
 
 **Altdaten übernehmen** liest die bisherigen Probenpläne: Für jede Gruppe
 wählen Sie die Unterkategorie, deren Inhalte ihre Pläne sind. Format wie

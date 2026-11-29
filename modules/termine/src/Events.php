@@ -95,7 +95,10 @@ final class Events
 
     public static function validSlug(string $slug): bool
     {
-        return preg_match('/^[a-z0-9][a-z0-9_]{0,40}$/', $slug) === 1 && !in_array($slug, self::RESERVED_SLUGS, true);
+        // "kalender_…" belongs to the calendar placeholder #termine_kalender_<group>#
+        return preg_match('/^[a-z0-9][a-z0-9_]{0,40}$/', $slug) === 1
+            && !in_array($slug, self::RESERVED_SLUGS, true)
+            && !str_starts_with($slug, 'kalender_');
     }
 
     /** A colour as #rrggbb, or ''. */
@@ -160,9 +163,35 @@ final class Events
     // -----------------------------------------------------------------
 
     /**
+     * WHERE condition for the entries of a group: its own entries plus the
+     * events (not rehearsals) of the group set under "events_from".
+     *
+     * Lists, calendar and summary all go through this, so inheritance
+     * behaves the same everywhere.
+     *
+     * @param array<string, mixed> $params Receives the bound values
+     */
+    private static function groupCondition(int $groupId, array &$params): string
+    {
+        $link = Db::table(self::LINK);
+        $params['grp'] = $groupId;
+        $condition = 'EXISTS (SELECT 1 FROM ' . $link . ' l WHERE l.event = e.id AND l.grp = :grp)';
+
+        $parent = (int)(self::group($groupId)->events_from ?? 0);
+        if ($parent > 0 && $parent !== $groupId && self::group($parent) !== null) {
+            $params['parent'] = $parent;
+            $condition = '(' . $condition . " OR (e.typ = 'veranstaltung'"
+                . ' AND EXISTS (SELECT 1 FROM ' . $link . ' p WHERE p.event = e.id AND p.grp = :parent)))';
+        }
+
+        return $condition;
+    }
+
+    /**
      * Entries from today on, soonest first.
      *
-     * @param int $groupId Restrict to a group, or 0 for all
+     * @param int $groupId Restrict to a group (own entries plus inherited
+     *                     events, see groupCondition()), or 0 for all
      * @return list<object>
      */
     public static function upcoming(int $groupId = 0, int $limit = 0, string $type = ''): array
@@ -170,8 +199,7 @@ final class Events
         $params = ['today' => self::today()];
         $where = 'e.datum >= :today';
         if ($groupId > 0) {
-            $where .= ' AND EXISTS (SELECT 1 FROM ' . Db::table(self::LINK) . ' l WHERE l.event = e.id AND l.grp = :grp)';
-            $params['grp'] = $groupId;
+            $where .= ' AND ' . self::groupCondition($groupId, $params);
         }
         if (isset(self::TYPES[$type])) {
             $where .= ' AND e.typ = :typ';
@@ -185,7 +213,7 @@ final class Events
         );
     }
 
-    /** The first upcoming entry of a type for a group, or null. */
+    /** The first upcoming entry of a type for a group (inherited events included), or null. */
     public static function nextOf(string $type, int $groupId): ?object
     {
         return self::upcoming($groupId, 1, $type)[0] ?? null;
@@ -200,12 +228,23 @@ final class Events
         );
     }
 
-    /** @return list<object> Entries of one month ("2026-12") */
-    public static function ofMonth(string $month): array
+    /**
+     * Entries of one month ("2026-12").
+     *
+     * @param int $groupId Restrict to a group, as in upcoming(), or 0 for all
+     * @return list<object>
+     */
+    public static function ofMonth(string $month, int $groupId = 0): array
     {
+        $params = ['month' => $month . '-%'];
+        $where = 'e.datum LIKE :month';
+        if ($groupId > 0) {
+            $where .= ' AND ' . self::groupCondition($groupId, $params);
+        }
+
         return Db::select(
-            'SELECT * FROM ' . Db::table(self::TABLE) . ' WHERE datum LIKE :month ORDER BY datum, uhrzeit, id',
-            ['month' => $month . '-%']
+            'SELECT e.* FROM ' . Db::table(self::TABLE) . ' e WHERE ' . $where . ' ORDER BY e.datum, e.uhrzeit, e.id',
+            $params
         );
     }
 
