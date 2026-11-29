@@ -28,6 +28,10 @@ namespace Pms\Module;
  *         // CSRF token on POST. The method sends headers and output itself.
  *         'endpoints' => ['bild' => [Front::class, 'image']],
  *         'admin_endpoints' => ['upload' => [Api::class, 'upload']],
+ *         // Section on the page for pictures shared from a phone (share
+ *         // target): returns HTML or null; its script receives the files
+ *         // through the event "pms-shared-files" (see js/admin-share.js)
+ *         'share' => [Share::class, 'render'],
  *     ];
  *
  * Classes of a module live under src/ in the namespace
@@ -42,6 +46,7 @@ final class Manifest
      * @param list<string> $scripts
      * @param array<string, array{0: string, 1: string}> $endpoints name => target, public
      * @param array<string, array{0: string, 1: string}> $adminEndpoints name => target, logged in only
+     * @param array{0: string, 1: string}|null $share Section of the share page
      */
     private function __construct(
         public readonly string $id,
@@ -57,6 +62,7 @@ final class Manifest
         public readonly array $scripts,
         public readonly array $endpoints = [],
         public readonly array $adminEndpoints = [],
+        public readonly ?array $share = null,
     ) {
     }
 
@@ -101,6 +107,7 @@ final class Manifest
             self::assetNames($data['scripts'] ?? [], 'js'),
             $endpoints,
             $adminEndpoints,
+            self::targets(['share' => $data['share'] ?? null], '/^share$/', $namespace)['share'] ?? null,
         );
     }
 

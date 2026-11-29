@@ -377,3 +377,65 @@ test('Altbestand: Ordner der bisherigen Galerie werden übernommen, ein zweiter 
   await page.goto('admin/modul/galerie?tab=import&pfad=../tests');
   await expect(page.locator('body')).toContainText('Ordner nicht gefunden');
 });
+
+/** Shares files like the phone's share menu: a navigation POST to /admin/teilen. */
+async function shareFromPhone(page, files) {
+  await page.goto('admin');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await page.evaluate(() => {
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.enctype = 'multipart/form-data';
+    form.action = 'admin/teilen';
+    form.id = 'share-test';
+    form.innerHTML = '<input type="file" name="images[]" multiple>';
+    document.body.appendChild(form);
+  });
+  await page.setInputFiles('#share-test input', files);
+  await Promise.all([page.waitForURL(/geteiltes-bild\?geteilt=/), page.evaluate(() => document.getElementById('share-test').submit())]);
+}
+
+test('Teilen vom Handy: viele große Fotos landen verkleinert in einem neuen Album', async ({ page }) => {
+  await enableGallery(page);
+  const files = [makeImage(tmpFile('handy1.jpg'), 4000, 3000, 50), makeImage(tmpFile('handy2.jpg'), 3000, 4000, 51), makeImage(tmpFile('handy3.png'), 1600, 1200, 52)];
+  await shareFromPhone(page, files);
+
+  await expect(page.locator('[data-share-previews] figure')).toHaveCount(3);
+  await expect(page.locator('[data-share-count]')).toHaveText('3 Bilder');
+  await expectNoPhpError(page);
+
+  const target = page.locator('[data-galerie-share]');
+  await expect(target.locator('[data-new-album]')).toBeVisible();
+  // Without a title the album is refused and nothing is lost
+  await target.locator('[data-start]').click();
+  await expect(target.locator('.galerie-progress li.error').first()).toContainText('Titel');
+  await target.locator('[data-title]').fill('Vom Handy');
+  await target.locator('[data-date]').fill('2026-09-12');
+  await target.locator('[data-start]').click();
+  await expect(target.locator('.galerie-progress li.ok')).toHaveCount(3, { timeout: 60000 });
+  await expect(target.locator('a', { hasText: 'Zum Album' })).toBeVisible();
+
+  expect(sql("SELECT COUNT(*) FROM mod_galerie_album WHERE title = 'Vom Handy' AND date = '2026-09-12'")).toBe('1');
+  expect(sql("SELECT COUNT(*) FROM mod_galerie_picture p JOIN mod_galerie_album a ON a.id = p.album WHERE a.title = 'Vom Handy'")).toBe('3');
+  expect(Number(sql('SELECT MAX(bytes) FROM mod_galerie_picture'))).toBeLessThanOrEqual(76800);
+
+  await target.locator('a', { hasText: 'Zum Album' }).click();
+  await expect(page.locator('.galerie-admin-item')).toHaveCount(3);
+
+  // Taken over: the shared files are gone from the browser
+  await page.goBack();
+  await expect(page.locator('[data-share-missing]')).toBeVisible();
+});
+
+test('Teilen vom Handy: in einen Inhalt einfügen läuft wie bisher über den Server', async ({ page }) => {
+  await enableGallery(page);
+  await shareFromPhone(page, [makeImage(tmpFile('inhalt.jpg'), 1200, 900, 60)]);
+  await expect(page.locator('[data-share-previews] figure')).toHaveCount(1);
+
+  await page.locator('[data-share-content]').click();
+  await page.waitForURL(/geteiltes-bild$/);
+  await expect(page.locator('.share-image-row')).toHaveCount(1);
+  await expect(page.locator('.share-image-name')).toContainText('inhalt');
+});

@@ -37,6 +37,27 @@ final class Api
         ]);
     }
 
+    /** createAlbum: a new album from the share page (title, date, intern). */
+    public static function createAlbum(): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            self::send(['error' => 'Nur POST'], 405);
+        }
+        $title = trim((string)($_POST['title'] ?? ''));
+        $date = (string)($_POST['date'] ?? '');
+        if ($title === '') {
+            self::send(['error' => 'Bitte einen Titel für das neue Album angeben.'], 422);
+        }
+
+        $id = Albums::save(0, [
+            'title' => mb_substr($title, 0, 120),
+            'date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : '',
+            'description' => '',
+            'intern' => ($_POST['intern'] ?? '') === '1' ? 1 : 0,
+        ]);
+        $id > 0 ? self::send(['ok' => true, 'id' => $id]) : self::send(['error' => 'Das Album konnte nicht angelegt werden.'], 500);
+    }
+
     /** @param array<string, mixed> $payload */
     private static function send(array $payload, int $status = 200): never
     {

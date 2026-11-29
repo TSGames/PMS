@@ -10,7 +10,7 @@
  * das Installieren erst gar nicht an - mehr braucht es dafür nicht.
  */
 
-const CACHE = 'pms-admin-shell-v4';
+const CACHE = 'pms-admin-shell-v5';
 
 const SHELL_ASSETS = [
     'admin.css',
@@ -37,8 +37,72 @@ self.addEventListener('activate', (event) => {
 
 const STATIC_EXTENSIONS = /\.(css|js|png|svg|ico|woff2?)$/;
 
+// Pictures shared from other apps (share target in manifest.php). Twenty
+// photos from Google Photos are easily 100 MB - far more than the server
+// accepts in one request, and then PHP drops every file. So they never go
+// to the server from here: they are kept in IndexedDB and the share page
+// (admin/geteiltes-bild?geteilt=<id>, js/admin-share.js) shrinks and
+// uploads them one by one. See also js/admin-share.js for the database.
+const SHARE_DB = 'pms-share';
+const SHARE_STORE = 'files';
+
+function shareDb() {
+    return new Promise((resolve, reject) => {
+        const open = indexedDB.open(SHARE_DB, 1);
+        open.onupgradeneeded = () => open.result.createObjectStore(SHARE_STORE);
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+    });
+}
+
+async function keepShared(files) {
+    const db = await shareDb();
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    await new Promise((resolve, reject) => {
+        const tx = db.transaction(SHARE_STORE, 'readwrite');
+        const store = tx.objectStore(SHARE_STORE);
+        // Forget shares older than a day that were never handled
+        store.openCursor().onsuccess = (event) => {
+            const cursor = event.target.result;
+            if (cursor) {
+                if (!cursor.value || cursor.value.time < Date.now() - 864e5) {
+                    cursor.delete();
+                }
+                cursor.continue();
+            }
+        };
+        store.put({ time: Date.now(), files }, id);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+    });
+    return id;
+}
+
+function isShareTarget(request) {
+    const scope = new URL(self.registration.scope);
+    const path = scope.pathname.replace(/\/$/, '') + '/teilen';
+    return request.method === 'POST' && request.mode === 'navigate' && new URL(request.url).pathname === path;
+}
+
+async function receiveShare(request) {
+    const landing = new URL(self.registration.scope.replace(/\/$/, '') + '/geteiltes-bild', self.location.href);
+    try {
+        const data = await request.formData();
+        const files = data.getAll('images[]').concat(data.getAll('images')).filter((file) => file instanceof File);
+        landing.searchParams.set('geteilt', files.length > 0 ? await keepShared(files) : 'leer');
+    } catch (e) {
+        landing.searchParams.set('geteilt', 'fehler');
+    }
+    return Response.redirect(landing.href, 303);
+}
+
 self.addEventListener('fetch', (event) => {
     const request = event.request;
+
+    if (isShareTarget(request)) {
+        event.respondWith(receiveShare(request));
+        return;
+    }
 
     // Nur lesende, gleich bleibende Anfragen behandeln - alles andere
     // (Seitenaufrufe mit Sitzungsdaten, jedes Formular-POST, die

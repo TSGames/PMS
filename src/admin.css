@@ -1751,6 +1751,49 @@ body.login-page {
     min-width: 12rem;
 }
 
+/* Pictures kept by the service worker (js/admin-share.js) */
+
+.share-target {
+    padding: var(--s-4);
+    margin-bottom: var(--s-4);
+}
+
+.share-target h3 {
+    margin-top: 0;
+}
+
+.share-previews {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: var(--s-2);
+    margin-bottom: var(--s-3);
+}
+
+.share-previews figure {
+    margin: 0;
+    min-width: 0;
+}
+
+.share-previews img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: var(--r-sm);
+    background: var(--c-surface-alt);
+}
+
+.share-previews figcaption {
+    font-size: 0.75rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.share-preview-unreadable img {
+    visibility: hidden;
+}
+
 /* Wochenbericht */
 
 .push-actions {

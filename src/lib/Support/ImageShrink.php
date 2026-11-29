@@ -134,7 +134,7 @@ final class ImageShrink
     /** Average colour as #rrggbb, shown while a thumbnail loads. */
     public static function averageColor(\GdImage $image): string
     {
-        $pixel = imagecreatetruecolor(1, 1);
+        $pixel = self::canvas(1, 1);
         imagecopyresampled($pixel, $image, 0, 0, 0, 0, 1, 1, imagesx($image), imagesy($image));
         $rgb = imagecolorat($pixel, 0, 0);
 
@@ -193,7 +193,7 @@ final class ImageShrink
 
     private static function resize(\GdImage $source, int $width, int $height): \GdImage
     {
-        $target = imagecreatetruecolor($width, $height);
+        $target = self::canvas($width, $height);
         imagecopyresampled($target, $source, 0, 0, 0, 0, $width, $height, imagesx($source), imagesy($source));
         return $target;
     }
@@ -203,10 +203,20 @@ final class ImageShrink
     {
         $width = imagesx($image);
         $height = imagesy($image);
-        $target = imagecreatetruecolor($width, $height);
+        $target = self::canvas($width, $height);
         imagefill($target, 0, 0, (int)imagecolorallocate($target, 255, 255, 255));
         imagecopy($target, $image, 0, 0, 0, 0, $width, $height);
         return $target;
+    }
+
+    /** A true-colour image; GD only fails here when memory runs out. */
+    private static function canvas(int $width, int $height): \GdImage
+    {
+        $image = imagecreatetruecolor(max(1, $width), max(1, $height));
+        if ($image === false) {
+            throw new \RuntimeException('Not enough memory for a ' . $width . 'x' . $height . ' image');
+        }
+        return $image;
     }
 
     /** Applies the EXIF orientation of a JPEG (phones store it that way). */

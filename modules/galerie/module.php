@@ -6,7 +6,7 @@
 return [
     'id' => 'galerie',
     'name' => 'Galerie',
-    'version' => '1.0.0',
+    'version' => '1.1.0',
     'description' => 'Fotoalben, öffentlich oder nur mit Zugangscode (auch als QR-Link); Bilder werden beim Hochladen auf höchstens 75 KB verkleinert. Lightbox mit Wischgesten.',
     'icon' => 'image',
     'controller' => \Pms\Modules\Galerie\Backend::class,
@@ -25,5 +25,8 @@ return [
     ],
     'admin_endpoints' => [
         'upload' => [\Pms\Modules\Galerie\Api::class, 'upload'],
+        'album' => [\Pms\Modules\Galerie\Api::class, 'createAlbum'],
     ],
+    // Target on the page for pictures shared from a phone
+    'share' => [\Pms\Modules\Galerie\Share::class, 'render'],
 ];

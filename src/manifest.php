@@ -70,7 +70,9 @@ echo json_encode([
             'files' => [
                 [
                     'name' => 'images[]',
-                    'accept' => ['image/png', 'image/jpeg', 'image/gif'],
+                    // Shrunk in the browser (js/admin-share.js); what it
+                    // cannot decode (HEIC) gets a message per picture
+                    'accept' => ['image/*'],
                 ],
             ],
         ],

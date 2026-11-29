@@ -3,12 +3,12 @@
         {
             "id": "galerie",
             "name": "Galerie",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "description": "Fotoalben, öffentlich oder nur mit Zugangscode (auch als QR-Link); Bilder werden beim Hochladen auf höchstens 75 KB verkleinert. Lightbox mit Wischgesten.",
             "files": {
-                "module.php": "7a48bc561b47aef3067444195797ab3f901374d204befe9a29dbe568b4c4ec97",
+                "module.php": "97a11ddc738705fa05abc8e3af863b9709222bed5f09d9ff251d61e32fc2e227",
                 "public/galerie-admin.css": "6cba401caed562b80df4a3d25be6eabd138a2c02fac1bab18859ba11b15f8c2e",
-                "public/galerie-admin.js": "3719b91fa757541cfd2a17379435ecae48506d18517318229f1db7aff8584023",
+                "public/galerie-admin.js": "e5b86e9e81c3834352390b189882aa5999cf00c1c48a6c7d554b5bf8fabf9776",
                 "public/galerie.css": "09fc9644ce8cd5d0fee52d817e234902a7673498f8fe992fc8992cb534fba0b1",
                 "public/galerie.js": "a2beccef4d6812eea200bd6a2dd3a07da97aa664038e51bc68b88b2415c839e7",
                 "public/photoswipe.css": "b0eaaae0b9de064d25e2f18517b9011a526d9b2142376e1c0febd096cebab9f3",
@@ -17,10 +17,11 @@
                 "schema.sql": "5ba37e8d7626fb1511af5586761bf34918a331b954b26dace3ce3e056366fada",
                 "src/Access.php": "b76d8a26bb3e4b59858304c72abe17c5160b889b39e52ef9e5d7f3298ed49f8d",
                 "src/Albums.php": "fcebe3e3a7e7846bfdbcb15c2bdb0ee34aecde3993dcec072e5825fa4cb165a9",
-                "src/Api.php": "75be0a02da51ab184778ddf43717728bf55bf97329d1eeb67362af25fe7cfb10",
+                "src/Api.php": "245804b369b0b2a553a8c3abee84924f4d309845ec335b8eefef7f8359cf3bff",
                 "src/Backend.php": "1e5f404efcb391c17fb6edd3fc7ed29b84356628d81d58c766f9c9f5a6276348",
                 "src/Front.php": "f755c31e0226fad4789377de0b9bad98df36f0e4ac4a35e22e1a9bbf1ca4c796",
                 "src/LegacyImport.php": "7a0889eeb98020ba8678d41d9a6e3ff8b9054d2dd34a0f477b7c1195ee1100e0",
+                "src/Share.php": "296393ce6bdb06fd1189796ace571d4a4f36ba91860df46865885ec60a97e898",
                 "src/View.php": "d3c2d642617bc6b4243204e8a649a602995d830743d3dc524c332b181ddcd765"
             }
         },

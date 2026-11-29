@@ -38,7 +38,71 @@ final class ShareLandingController extends Controller
             $this->discard();
         }
 
+        $shared = Request::string('geteilt');
+        if ($shared !== '') {
+            return $this->sharedInBrowser($shared);
+        }
+
         return $this->overview();
+    }
+
+    /**
+     * Pictures the service worker kept in the browser (sw.js): the page
+     * shows them from there and offers the targets; js/admin-share.js
+     * does the rest. Modules add their own target (manifest "share").
+     */
+    private function sharedInBrowser(string $id): string
+    {
+        $header = Components::pageHeader('Geteilte Bilder', 'Aus dem Teilen-Menü des Geräts empfangen. Wohin sollen sie?');
+
+        if (preg_match('/^[a-z0-9]{6,40}$/', $id) !== 1) {
+            return $header . '<div class="notice notice-error">Es kamen keine Bilder an. Bitte erneut teilen.</div>';
+        }
+
+        $html = $header
+            . '<div class="share-shared" data-share-id="' . Html::e($id) . '" data-home="' . Html::e(Html::url('home')) . '">'
+            . '<div class="notice notice-warn" data-share-missing hidden>Diese Bilder sind nicht mehr da - schon übernommen oder verworfen. Bitte bei Bedarf erneut teilen.</div>'
+            . '<div class="card share-target" data-share-target><p><strong data-share-count></strong></p>'
+            . '<div class="share-previews" data-share-previews></div>'
+            . '<button type="button" class="btn btn-secondary" data-share-discard>Verwerfen</button></div>'
+            . '</div>';
+
+        foreach (\Pms\Module\Registry::active() as $manifest) {
+            $section = $this->moduleSection($manifest);
+            if ($section !== '') {
+                $html .= '<div class="card share-target" data-share-target>' . $section . '</div>';
+            }
+        }
+
+        $html .= '<div class="card share-target" data-share-target><h3>In einen Inhalt einfügen</h3>'
+            . '<p class="field-hint">Die Bilder kommen zu den Bildern der Website; danach wählen Sie den Inhalt und den Ausschnitt.</p>'
+            . '<button type="button" data-share-content data-url="' . Html::e(Html::url('share_target')) . '" data-next="' . Html::e(Html::url('share_landing')) . '">Weiter</button> '
+            . '<span class="field-hint" data-share-content-status aria-live="polite"></span></div>';
+
+        return $html . '<script src="' . Html::e(Html::asset('js/admin-share.js')) . '"></script>';
+    }
+
+    /** A module's target on the share page, if the user may use the module. */
+    private function moduleSection(\Pms\Module\Manifest $manifest): string
+    {
+        if ($manifest->share === null || !is_callable($manifest->share)) {
+            return '';
+        }
+        $controller = $manifest->controller;
+        if ($controller !== '' && is_subclass_of($controller, Controller::class)) {
+            /** @var Controller $instance */
+            $instance = new $controller();
+            if ($instance->permissionError() !== null) {
+                return '';
+            }
+        }
+        try {
+            [$class, $method] = $manifest->share;
+            return (string)($class::$method() ?? '');
+        } catch (\Throwable $error) {
+            error_log('PMS share target of module ' . $manifest->id . ' failed: ' . $error->getMessage());
+            return '';
+        }
     }
 
     private function gotoItem(): void

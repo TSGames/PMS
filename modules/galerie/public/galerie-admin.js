@@ -75,37 +75,38 @@
         });
     }
 
-    function initUpload(box) {
-        var input = box.querySelector('input[type=file]');
-        var drop = box.querySelector('.galerie-drop');
-        var list = box.querySelector('.galerie-progress');
-        var maxBytes = parseInt(box.getAttribute('data-max-bytes'), 10);
-        var maxPixels = parseInt(box.getAttribute('data-max-pixels'), 10);
+    /**
+     * Uploads files one by one (two at a time) into an album and lists the
+     * progress. options: url, token, maxBytes, maxPixels, list (an <ol>),
+     * album() -> Promise of the album id, finished(succeeded).
+     */
+    function uploader(options) {
         var queue = [];
         var running = 0;
         var succeeded = 0;
+        var albumId = null;
 
         function row(file) {
             var li = document.createElement('li');
             li.textContent = file.name + ': wartet';
-            list.appendChild(li);
+            options.list.appendChild(li);
             return li;
         }
 
         function upload(file, li) {
             li.textContent = file.name + ': wird verkleinert';
-            return shrink(file, maxBytes, maxPixels).catch(function () {
+            return shrink(file, options.maxBytes, options.maxPixels).catch(function () {
                 return null;
             }).then(function (blob) {
                 if (!blob && /heic|heif/i.test(file.type + file.name)) {
                     throw new Error('HEIC-Bilder kann der Browser nicht lesen. Bitte als JPEG teilen.');
                 }
                 var data = new FormData();
-                data.append('pms_token', box.getAttribute('data-token'));
-                data.append('album', box.getAttribute('data-album'));
+                data.append('pms_token', options.token);
+                data.append('album', String(albumId));
                 data.append('bild', blob || file, blob ? file.name.replace(/\.[^.]+$/, '') + '.webp' : file.name);
                 li.textContent = file.name + ': wird hochgeladen';
-                return fetch(box.getAttribute('data-url'), { method: 'POST', body: data, credentials: 'same-origin' });
+                return fetch(options.url, { method: 'POST', body: data, credentials: 'same-origin' });
             }).then(function (response) {
                 return response.json().catch(function () {
                     return { error: 'Antwort des Servers unlesbar (' + response.status + ')' };
@@ -130,7 +131,7 @@
                 upload(job.file, job.li).then(function () {
                     running--;
                     if (queue.length === 0 && running === 0) {
-                        finished();
+                        options.finished(succeeded);
                     } else {
                         next();
                     }
@@ -138,23 +139,52 @@
             }
         }
 
-        function finished() {
+        return function add(files) {
+            var jobs = Array.prototype.map.call(files, function (file) {
+                return { file: file, li: row(file) };
+            });
+            return options.album().then(function (id) {
+                albumId = id;
+                queue = queue.concat(jobs);
+                next();
+            }, function (error) {
+                jobs.forEach(function (job) {
+                    job.li.className = 'error';
+                    job.li.textContent = job.file.name + ': ' + error.message;
+                });
+                throw error;
+            });
+        };
+    }
+
+    function settings(box) {
+        return {
+            url: box.getAttribute('data-url'),
+            token: box.getAttribute('data-token'),
+            maxBytes: parseInt(box.getAttribute('data-max-bytes'), 10),
+            maxPixels: parseInt(box.getAttribute('data-max-pixels'), 10),
+            list: box.querySelector('.galerie-progress')
+        };
+    }
+
+    function initUpload(box) {
+        var input = box.querySelector('input[type=file]');
+        var drop = box.querySelector('.galerie-drop');
+        var options = settings(box);
+        options.album = function () {
+            return Promise.resolve(box.getAttribute('data-album'));
+        };
+        options.finished = function (succeeded) {
             if (succeeded > 0) {
                 var li = document.createElement('li');
                 li.textContent = succeeded + ' Bild(er) gespeichert, die Seite wird neu geladen …';
-                list.appendChild(li);
+                options.list.appendChild(li);
                 setTimeout(function () {
                     location.reload();
                 }, 1200);
             }
-        }
-
-        function add(files) {
-            Array.prototype.forEach.call(files, function (file) {
-                queue.push({ file: file, li: row(file) });
-            });
-            next();
-        }
+        };
+        var add = uploader(options);
 
         input.addEventListener('change', function () {
             add(input.files);
@@ -175,10 +205,77 @@
             event.preventDefault();
             add(event.dataTransfer.files);
         });
+    }
 
-        // Pictures handed over by the share target (see admin share page)
-        box.galerieAdd = add;
-        document.dispatchEvent(new CustomEvent('galerie-upload-ready', { detail: box }));
+    /** Target on the share page: album chosen or created, then upload. */
+    function initShare(box) {
+        var select = box.querySelector('[data-album]');
+        var fresh = box.querySelector('[data-new-album]');
+        var start = box.querySelector('[data-start]');
+        var options = settings(box);
+        var chosen = '';
+
+        function toggle() {
+            fresh.hidden = select.value !== '0';
+        }
+        select.addEventListener('change', toggle);
+        toggle();
+
+        options.album = function () {
+            if (select.value !== '0') {
+                return Promise.resolve(select.value);
+            }
+            var data = new FormData();
+            data.append('pms_token', options.token);
+            data.append('title', box.querySelector('[data-title]').value);
+            data.append('date', box.querySelector('[data-date]').value);
+            data.append('intern', box.querySelector('[data-intern]').checked ? '1' : '');
+            return fetch(box.getAttribute('data-album-url'), { method: 'POST', body: data, credentials: 'same-origin' })
+                .then(function (response) {
+                    return response.json();
+                }).then(function (result) {
+                    if (result.error) {
+                        throw new Error(result.error);
+                    }
+                    return String(result.id);
+                });
+        };
+        options.finished = function (succeeded) {
+            var shared = window.PMS_SHARED;
+            var li = document.createElement('li');
+            var link = document.createElement('a');
+            link.href = box.getAttribute('data-edit-url').replace(/edit=0\b/, 'edit=' + chosen);
+            link.textContent = 'Zum Album';
+            li.textContent = succeeded + ' Bild(er) in der Galerie. ';
+            li.appendChild(link);
+            options.list.appendChild(li);
+            if (succeeded > 0 && shared) {
+                shared.done();
+            }
+        };
+
+        var add = uploader(options);
+        start.addEventListener('click', function () {
+            var shared = window.PMS_SHARED;
+            if (!shared) {
+                return;
+            }
+            start.disabled = true;
+            var album = options.album;
+            // Resolve once: the created album is used for every picture
+            var resolved = album().then(function (id) {
+                chosen = id;
+                return id;
+            });
+            options.album = function () {
+                return resolved;
+            };
+            add(shared.files).catch(function () {
+                // The rows show why (no title?); the next click tries again
+                start.disabled = false;
+                options.album = album;
+            });
+        });
     }
 
     function initQr(el) {
@@ -193,6 +290,7 @@
 
     function start() {
         document.querySelectorAll('[data-galerie-upload]').forEach(initUpload);
+        document.querySelectorAll('[data-galerie-share]').forEach(initShare);
         document.querySelectorAll('[data-galerie-qr]').forEach(initQr);
         document.querySelectorAll('[data-galerie-print]').forEach(function (button) {
             button.addEventListener('click', function () {
