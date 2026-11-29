@@ -21,7 +21,12 @@ use Pms\Support\Request;
  */
 final class Backend extends Controller
 {
-    private const TABS = ['events' => 'Termine', 'groups' => 'Gruppen', 'places' => 'Orte', 'import' => 'Altdaten übernehmen'];
+    private const TABS = ['events' => 'Termine', 'groups' => 'Gruppen', 'places' => 'Orte', 'xlsx' => 'XLSX-Import', 'import' => 'Altdaten übernehmen'];
+
+    /** Session key holding the sheets of the uploaded file between the wizard steps. */
+    private const XLSX_SESSION = 'mod_termine_xlsx';
+
+    private const XLSX_MAX_BYTES = 5 * 1024 * 1024;
 
     #[\Override]
     public function action(): string
@@ -65,6 +70,19 @@ final class Backend extends Controller
         if (Request::submitted('place_adopt')) {
             $this->adoptPlace();
         }
+        if (Request::submitted('xlsx_upload')) {
+            $this->uploadXlsx();
+        }
+        if (Request::submitted('xlsx_cancel') && $this->checkToken()) {
+            unset($_SESSION[self::XLSX_SESSION]);
+            $this->redirect(['tab' => 'xlsx']);
+        }
+        if (Request::submitted('xlsx_preview') && isset($_SESSION[self::XLSX_SESSION])) {
+            return $this->xlsxPreview();
+        }
+        if (Request::submitted('xlsx_import') && isset($_SESSION[self::XLSX_SESSION])) {
+            $this->importXlsx();
+        }
         if (Request::submitted('confirm_delete') && $this->checkToken()) {
             $this->delete(Request::string('delete_kind'), Request::int('delete_id'));
         }
@@ -104,6 +122,7 @@ final class Backend extends Controller
             'groups' => $this->groupsOverview(),
             'places' => $this->placesOverview(),
             'import' => $this->importOverview(),
+            'xlsx' => isset($_SESSION[self::XLSX_SESSION]) ? $this->xlsxMappingForm() : $this->xlsxUploadForm(),
             default => $this->eventsOverview(),
         };
     }
@@ -724,6 +743,324 @@ final class Backend extends Controller
             Flash::success('„' . $name . '“ ist als Ort angelegt.');
         }
         $this->redirect(['tab' => 'places']);
+    }
+
+    // -----------------------------------------------------------------
+    // XLSX import wizard: 1 upload, 2 map columns, 3 check and import
+    // -----------------------------------------------------------------
+
+    private function xlsxSteps(int $current): string
+    {
+        $html = '<ol class="wizard-steps">';
+        foreach ([1 => 'Datei wählen', 2 => 'Spalten zuordnen', 3 => 'Prüfen und importieren'] as $step => $label) {
+            $html .= '<li class="' . ($step === $current ? 'active' : ($step < $current ? 'done' : '')) . '">' . Html::e($label) . '</li>';
+        }
+        return $html . '</ol>';
+    }
+
+    private function xlsxUploadForm(): string
+    {
+        $fields = Form::field('Datei', '<input type="file" name="xlsx_file" id="xlsx_file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">', [
+            'name' => 'xlsx_file',
+            'required' => true,
+            'hint' => 'Eine Excel-Datei (.xlsx, höchstens 5 MB) mit einem Termin je Zeile. Welche Spalte was enthält, legen Sie im nächsten Schritt fest.',
+        ]);
+
+        return Components::pageHeader('Termine', 'Termine aus einer Excel-Tabelle übernehmen.')
+            . $this->tabs('xlsx')
+            . $this->xlsxSteps(1)
+            . Html::formOpen($this->action(), [], ['upload' => true])
+            . Form::card(Form::section('', $fields), '<div class="form-actions"><input type="submit" name="xlsx_upload" value="Weiter"></div>')
+            . Html::formClose();
+    }
+
+    private function uploadXlsx(): void
+    {
+        if (!$this->checkToken()) {
+            return;
+        }
+        $file = $_FILES['xlsx_file'] ?? null;
+        $error = match (true) {
+            !is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE => 'Bitte wählen Sie eine Datei.',
+            ($file['error'] ?? 0) !== UPLOAD_ERR_OK || !is_uploaded_file((string)$file['tmp_name']) => 'Die Datei konnte nicht hochgeladen werden (zu groß?).',
+            (int)$file['size'] > self::XLSX_MAX_BYTES => 'Die Datei ist größer als 5 MB.',
+            strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION)) !== 'xlsx' => 'Bitte eine .xlsx-Datei wählen (ältere .xls-Dateien vorher in Excel als .xlsx speichern).',
+            default => '',
+        };
+        if ($error === '') {
+            // The redirect stays outside: RedirectSignal is a RuntimeException too
+            try {
+                $_SESSION[self::XLSX_SESSION] = [
+                    'name' => basename((string)$file['name']),
+                    'sheets' => Xlsx::read((string)$file['tmp_name']),
+                ];
+            } catch (\RuntimeException $failure) {
+                $error = $failure->getMessage();
+            }
+        }
+        if ($error !== '') {
+            Flash::error($error);
+        }
+        $this->redirect(['tab' => 'xlsx']);
+    }
+
+    /** @return array{name: string, rows: list<list<string>>, sheets: list<string>} The chosen sheet */
+    private function xlsxSheet(string $requested): array
+    {
+        $sheets = $_SESSION[self::XLSX_SESSION]['sheets'] ?? [];
+        $name = isset($sheets[$requested]) ? $requested : (string)array_key_first($sheets);
+        return ['name' => $name, 'rows' => $sheets[$name] ?? [], 'sheets' => array_map('strval', array_keys($sheets))];
+    }
+
+    /**
+     * The mapping posted by the form (or, without one, guessed from the sheet).
+     *
+     * @param list<list<string>> $rows
+     * @return array{header: bool, date: int, time: int, place: int, title: int, type: int, groups: int, type_mode: string, default_groups: list<int>, year: int}
+     */
+    private function xlsxMapping(array $rows, bool $posted): array
+    {
+        if (!$posted) {
+            $header = $rows !== [] && XlsxImport::looksLikeHeader($rows[0]);
+            $guess = $header ? XlsxImport::guess($rows[0]) : ['date' => 0, 'time' => -1, 'place' => -1, 'title' => -1, 'type' => -1, 'groups' => -1];
+            $groups = Events::groups();
+            return $guess + [
+                'header' => $header,
+                'type_mode' => $guess['type'] >= 0 ? 'column' : 'auto',
+                'default_groups' => count($groups) === 1 ? [(int)$groups[0]->id] : [],
+                'year' => (int)substr(Events::today(), 0, 4),
+            ];
+        }
+
+        $column = static fn(string $key): int => max(-1, min(Xlsx::MAX_COLUMNS - 1, Request::int($key, -1)));
+        $mode = Request::string('map_type_mode');
+        return [
+            'header' => Request::checkbox('map_header') === 1,
+            'date' => $column('map_date'),
+            'time' => $column('map_time'),
+            'place' => $column('map_place'),
+            'title' => $column('map_title'),
+            'type' => $column('map_type'),
+            'groups' => $column('map_groups'),
+            'type_mode' => in_array($mode, ['auto', 'probe', 'veranstaltung', 'column'], true) ? $mode : 'auto',
+            'default_groups' => array_values(array_filter(Request::intList('map_default_groups'), static fn(int $id): bool => Events::group($id) !== null)),
+            'year' => max(1900, min(2999, Request::int('map_year', (int)substr(Events::today(), 0, 4)))),
+        ];
+    }
+
+    /** @param list<list<string>> $rows */
+    private function columnOptions(array $rows, bool $header): array
+    {
+        $width = 0;
+        foreach (array_slice($rows, 0, 50) as $row) {
+            $width = max($width, count($row));
+        }
+        $options = [-1 => '– keine –'];
+        for ($i = 0; $i < $width; $i++) {
+            $label = $header ? trim((string)($rows[0][$i] ?? '')) : '';
+            $options[$i] = 'Spalte ' . Xlsx::columnLetter($i) . ($label !== '' ? ': ' . mb_strimwidth($label, 0, 40, '…') : '');
+        }
+        return $options;
+    }
+
+    private function xlsxMappingForm(?array $map = null): string
+    {
+        $sheet = $this->xlsxSheet(Request::string('sheet', Request::string('map_sheet')));
+        $rows = $sheet['rows'];
+        $map ??= $this->xlsxMapping($rows, false);
+        $columns = $this->columnOptions($rows, $map['header']);
+
+        $sheetLinks = '';
+        if (count($sheet['sheets']) > 1) {
+            $sheetLinks = '<p>Tabellenblatt: ';
+            foreach ($sheet['sheets'] as $name) {
+                $sheetLinks .= $name === $sheet['name']
+                    ? '<strong>' . Html::e($name) . '</strong> '
+                    : '<a href="' . Html::e($this->url(['tab' => 'xlsx', 'sheet' => $name])) . '">' . Html::e($name) . '</a> ';
+            }
+            $sheetLinks .= '</p>';
+        }
+
+        $select = static fn(string $name, int $value): string => Html::select($name, $columns, $value, ['id' => $name]);
+        $fields = Form::check(Html::checkbox('map_header', $map['header']), 'Die erste Zeile enthält Überschriften')
+            . Form::field('Datum', $select('map_date', $map['date']), ['name' => 'map_date', 'required' => true,
+                'hint' => 'Etwa 04.12.2026, 04.12. oder Freitag, 04.12.; eine Uhrzeit dahinter wird mit übernommen.'])
+            . Form::field('Jahr für Daten ohne Jahr', Html::input('map_year', $map['year'], ['id' => 'map_year', 'type' => 'number', 'min' => 1900, 'max' => 2999]), [
+                'name' => 'map_year',
+                'hint' => 'Springt der Monat zurück (Dezember auf Januar), zählt ab da das nächste Jahr.',
+            ])
+            . Form::field('Uhrzeit', $select('map_time', $map['time']), ['name' => 'map_time'])
+            . Form::field('Ort', $select('map_place', $map['place']), ['name' => 'map_place'])
+            . Form::field('Titel', $select('map_title', $map['title']), ['name' => 'map_title'])
+            . Form::field('Probe oder Veranstaltung', Html::select('map_type_mode', [
+                'auto' => 'Zeilen mit Titel sind Veranstaltungen, die anderen Proben',
+                'probe' => 'Alles Proben',
+                'veranstaltung' => 'Alles Veranstaltungen',
+                'column' => 'Steht in einer Spalte',
+            ], $map['type_mode'], ['id' => 'map_type_mode']), ['name' => 'map_type_mode'])
+            . Form::field('Spalte für Probe/Veranstaltung', $select('map_type', $map['type']), [
+                'name' => 'map_type',
+                'hint' => 'Nur bei „Steht in einer Spalte“. Erkannt werden etwa Probe, Singstunde, Veranstaltung, Auftritt, Konzert.',
+            ])
+            . Form::field('Gruppen', $select('map_groups', $map['groups']), [
+                'name' => 'map_groups',
+                'hint' => 'Optional: eine Spalte mit Gruppennamen oder Kennungen, mehrere durch Komma getrennt.',
+            ]);
+
+        $groupChecks = '';
+        foreach (Events::groups() as $group) {
+            $groupChecks .= Form::check(
+                '<input type="checkbox" name="map_default_groups[]" value="' . (int)$group->id . '"'
+                . (in_array((int)$group->id, $map['default_groups'], true) ? ' checked' : '') . '>',
+                (string)$group->name
+            );
+        }
+        if ($groupChecks !== '') {
+            $fields .= Form::wide('<div class="field-label">Gruppen für Zeilen ohne Gruppenangabe</div>') . $groupChecks;
+        }
+
+        // The first rows, so the columns can be recognised
+        $preview = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Zeile</th>';
+        $width = count($columns) - 1;
+        for ($i = 0; $i < $width; $i++) {
+            $preview .= '<th>' . Xlsx::columnLetter($i) . '</th>';
+        }
+        $preview .= '</tr></thead><tbody>';
+        foreach (array_slice($rows, 0, 8) as $index => $row) {
+            $preview .= '<tr><td>' . ($index + 1) . '</td>';
+            for ($i = 0; $i < $width; $i++) {
+                $preview .= '<td>' . Html::e((string)($row[$i] ?? '')) . '</td>';
+            }
+            $preview .= '</tr>';
+        }
+        $preview .= '</tbody></table></div>';
+
+        return Components::pageHeader('Termine', 'Datei: ' . ($_SESSION[self::XLSX_SESSION]['name'] ?? '') . ' - ' . count($rows) . ' Zeilen')
+            . $this->tabs('xlsx')
+            . $this->xlsxSteps(2)
+            . $sheetLinks
+            . '<div class="module-section"><h3>Die ersten Zeilen</h3>' . $preview . '</div>'
+            . Html::formOpen($this->action())
+            . Html::hidden('map_sheet', $sheet['name'])
+            . Form::card(
+                Form::section('Welche Spalte enthält was?', $fields),
+                '<div class="form-actions"><input type="submit" name="xlsx_preview" value="Weiter zur Prüfung">'
+                . '<input type="submit" class="btn-secondary" name="xlsx_cancel" value="Andere Datei"></div>'
+            )
+            . Html::formClose();
+    }
+
+    private function xlsxPreview(): string
+    {
+        if (!$this->checkToken()) {
+            return $this->xlsxMappingForm();
+        }
+        $sheet = $this->xlsxSheet(Request::string('map_sheet'));
+        $map = $this->xlsxMapping($sheet['rows'], true);
+        if ($map['date'] < 0) {
+            Errors::add('map_date', 'Ohne Datum geht es nicht: Bitte wählen Sie die Spalte mit dem Datum.');
+            return $this->xlsxMappingForm($map);
+        }
+
+        $analysed = XlsxImport::analyse($sheet['rows'], $map);
+        $names = [];
+        foreach (Events::groups() as $group) {
+            $names[(int)$group->id] = (string)$group->name;
+        }
+
+        $counts = array_count_values(array_column($analysed, 'status'));
+        $labels = [
+            XlsxImport::NEW => ['Neu', 'ok'],
+            XlsxImport::SIMILAR => ['Ähnlich', 'warn'],
+            XlsxImport::EXISTS => ['Schon vorhanden', ''],
+            XlsxImport::REPEATED => ['Doppelt in der Datei', ''],
+            XlsxImport::INVALID => ['Fehler', 'danger'],
+        ];
+        $summary = '';
+        foreach ($labels as $status => [$label, $tone]) {
+            if (($counts[$status] ?? 0) > 0) {
+                $summary .= Components::chip($counts[$status] . ' ' . $label, $tone) . ' ';
+            }
+        }
+
+        $rows = [];
+        foreach ($analysed as $row) {
+            // Duplicates start unticked, errors cannot be ticked
+            $checked = in_array($row['status'], [XlsxImport::NEW, XlsxImport::SIMILAR], true);
+            $box = $row['status'] === XlsxImport::INVALID
+                ? ''
+                : '<input type="checkbox" name="import_rows[]" value="' . $row['index'] . '"' . ($checked ? ' checked' : '') . ' aria-label="Zeile ' . $row['line'] . ' importieren">';
+            [$label, $tone] = $labels[$row['status']];
+            $rows[] = [
+                $box,
+                (string)$row['line'],
+                Html::e(Events::TYPES[$row['typ']] ?? ''),
+                Html::e($row['datum'] === '' ? '' : Events::longDate($row['datum'])),
+                Html::e($row['uhrzeit']),
+                Html::e($row['ort']),
+                Html::e($row['titel']),
+                Html::e(implode(', ', array_map(static fn(int $id): string => $names[$id] ?? '', $row['groups']))),
+                Components::chip($label, $tone) . ($row['notes'] === [] ? '' : '<div class="field-hint">' . Html::e(implode('; ', $row['notes'])) . '</div>'),
+            ];
+        }
+
+        return Components::pageHeader('Termine', 'Bitte prüfen: Angehakte Zeilen werden importiert. Duplikate sind nicht angehakt, fehlerhafte Zeilen lassen sich nicht importieren.')
+            . $this->tabs('xlsx')
+            . $this->xlsxSteps(3)
+            . '<p>' . $summary . '</p>'
+            . Html::formOpen($this->action())
+            . $this->mappingHidden(Request::string('map_sheet'), $map)
+            . Components::table(
+                [
+                    ['label' => ''],
+                    ['label' => 'Zeile'],
+                    ['label' => 'Typ'],
+                    ['label' => 'Datum', 'class' => 'cell-title'],
+                    ['label' => 'Uhrzeit'],
+                    ['label' => 'Ort'],
+                    ['label' => 'Titel'],
+                    ['label' => 'Gruppen'],
+                    ['label' => 'Prüfung'],
+                ],
+                $rows,
+                $this->action(),
+                null,
+                'Die Tabelle enthält keine Zeilen mit Termindaten.'
+            )
+            . '<div class="form-actions"><input type="submit" name="xlsx_import" value="Angehakte Zeilen importieren">'
+            . Html::button('Zuordnung ändern', $this->url(['tab' => 'xlsx', 'sheet' => Request::string('map_sheet')]), 'btn btn-secondary')
+            . '</div>'
+            . Html::formClose();
+    }
+
+    /** The mapping as hidden fields, so the import step reads the rows exactly as previewed. */
+    private function mappingHidden(string $sheet, array $map): string
+    {
+        $html = Html::hidden('map_sheet', $sheet)
+            . ($map['header'] ? Html::hidden('map_header', 1) : '')
+            . Html::hidden('map_type_mode', $map['type_mode'])
+            . Html::hidden('map_year', $map['year']);
+        foreach (['date', 'time', 'place', 'title', 'type', 'groups'] as $key) {
+            $html .= Html::hidden('map_' . $key, $map[$key]);
+        }
+        foreach ($map['default_groups'] as $id) {
+            $html .= '<input type="hidden" name="map_default_groups[]" value="' . (int)$id . '">';
+        }
+        return $html;
+    }
+
+    private function importXlsx(): never
+    {
+        if (!$this->checkToken()) {
+            $this->redirect(['tab' => 'xlsx']);
+        }
+        $sheet = $this->xlsxSheet(Request::string('map_sheet'));
+        $map = $this->xlsxMapping($sheet['rows'], true);
+        $count = XlsxImport::store(XlsxImport::analyse($sheet['rows'], $map), Request::intList('import_rows'));
+
+        unset($_SESSION[self::XLSX_SESSION]);
+        Flash::success($count . ' Termine importiert.');
+        $this->redirect(['when' => 'all']);
     }
 
     // -----------------------------------------------------------------

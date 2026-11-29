@@ -10,6 +10,7 @@
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('child_process');
 const { login, logout, resetDatabase, submit, expectNoPhpError } = require('../lib/admin');
+const { writeXlsx, serial } = require('../lib/xlsx');
 
 function sql(query) {
   return execFileSync('php', ['-r', `
@@ -383,6 +384,85 @@ test('Termine: Ortsangaben aufräumen', async ({ page }) => {
   expect(sql("SELECT name FROM mod_termine_place")).toBe('Mittelschmalkalden');
   await page.goto('admin/modul/termine?new=yes');
   expect(await page.locator('#orte option').evaluateAll((o) => o.map((x) => x.value))).toEqual(['Mittelschmalkalden']);
+});
+
+test('Termine: XLSX-Import mit Zuordnung, Prüfung und Duplikaterkennung', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  exec("INSERT INTO mod_termine_group (id, name, slug) VALUES (1, 'Chorgemeinschaft', 'chor'), (2, 'Bergfreunde', 'bergfreunde')");
+  const d1 = inDays(3);
+  const d2 = inDays(5);
+  const d3 = inDays(9);
+  const d4 = inDays(12);
+  const d5 = inDays(14);
+  // Schon gespeichert: d1 in Wernshausen (Duplikat), d5 in Schmalkalden (anderer Ort am selben Tag)
+  exec(`INSERT INTO mod_termine_event (typ, datum, uhrzeit, ort) VALUES ('probe', '${d1}', '', 'Wernshausen'), ('probe', '${d5}', '', 'Schmalkalden')`);
+
+  const tm = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+  const file = writeXlsx([
+    [{ col: 'A', value: 'Datum' }, { col: 'B', value: 'Uhrzeit' }, { col: 'C', value: 'Ort' }, { col: 'D', value: 'Titel' }, { col: 'E', value: 'Gruppe' }],
+    [{ col: 'A', value: serial(d1), kind: 'date' }, { col: 'B', value: 20 / 24, kind: 'time' }, { col: 'C', value: 'wernshausen ' }, { col: 'E', value: 'Chorgemeinschaft' }],
+    // Lücke: keine Spalte B, keine Gruppe - es gelten die voreingestellten Gruppen
+    [{ col: 'A', value: `Freitag, ${tm(d2)}` }, { col: 'C', value: 'Möckers', kind: 'inline' }],
+    [{ col: 'A', value: serial(d3), kind: 'date' }, { col: 'B', value: '16 Uhr' }, { col: 'D', value: 'Konzert' }, { col: 'E', value: 'Bergfreunde, chor' }],
+    [{ col: 'A', value: serial(d3), kind: 'date' }, { col: 'D', value: 'Konzert' }],
+    [{ col: 'A', value: 'kein Datum' }, { col: 'C', value: 'Irgendwo' }],
+    [{ col: 'A', value: serial(d4), kind: 'date' }],
+    [{ col: 'A', value: serial(d5), kind: 'date' }, { col: 'C', value: 'Möckers' }],
+  ]);
+
+  // Schritt 1: Datei
+  await page.goto('admin/modul/termine?tab=xlsx');
+  await page.setInputFiles('#xlsx_file', file);
+  await submit(page, 'input[name="xlsx_upload"]');
+
+  // Schritt 2: Zuordnung aus den Überschriften erraten
+  await expect(page.locator('input[name="map_header"]')).toBeChecked();
+  await expect(page.locator('#map_date')).toHaveValue('0');
+  await expect(page.locator('#map_time')).toHaveValue('1');
+  await expect(page.locator('#map_place')).toHaveValue('2');
+  await expect(page.locator('#map_title')).toHaveValue('3');
+  await expect(page.locator('#map_groups')).toHaveValue('4');
+  await page.getByLabel('Chorgemeinschaft').check();
+  await page.fill('#map_year', d2.slice(0, 4));
+  await submit(page, 'input[name="xlsx_preview"]');
+
+  // Schritt 3: Prüfung
+  const zeile = (n) => page.locator('table.data-table tbody tr', { has: page.locator(`td:nth-child(2):text-is("${n}")`) });
+  await expect(zeile(2)).toContainText('Schon vorhanden');
+  await expect(zeile(2).locator('input[type=checkbox]')).not.toBeChecked();
+  await expect(zeile(2)).toContainText('20:00');
+  await expect(zeile(3)).toContainText('Neu');
+  await expect(zeile(3).locator('input[type=checkbox]')).toBeChecked();
+  await expect(zeile(3)).toContainText('Chorgemeinschaft');
+  await expect(zeile(4)).toContainText('Veranstaltung');
+  await expect(zeile(4)).toContainText('16:00');
+  await expect(zeile(4)).toContainText('Bergfreunde, Chorgemeinschaft');
+  await expect(zeile(5)).toContainText('Doppelt in der Datei (wie Zeile 4)');
+  await expect(zeile(5).locator('input[type=checkbox]')).not.toBeChecked();
+  await expect(zeile(6)).toContainText('Datum „kein Datum“ nicht erkannt');
+  await expect(zeile(6).locator('input[type=checkbox]')).toHaveCount(0);
+  await expect(zeile(7)).toContainText('Probe ohne Ort');
+  await expect(zeile(8)).toContainText('Am selben Tag gibt es schon: Schmalkalden');
+  await expect(zeile(8).locator('input[type=checkbox]')).toBeChecked();
+
+  await submit(page, 'input[name="xlsx_import"]');
+  await expect(page.locator('body')).toContainText('3 Termine importiert.');
+  expect(sql('SELECT COUNT(*) FROM mod_termine_event')).toBe('5');
+  expect(sql(`SELECT ort FROM mod_termine_event WHERE datum = '${d2}'`)).toBe('Möckers');
+  expect(sql(`SELECT uhrzeit || '|' || titel FROM mod_termine_event WHERE datum = '${d3}'`)).toBe('16:00|Konzert');
+  expect(sql(`SELECT COUNT(*) FROM mod_termine_event_group l JOIN mod_termine_event e ON e.id = l.event WHERE e.datum = '${d3}'`)).toBe('2');
+  // Nach dem Import beginnt der Assistent wieder mit der Dateiauswahl
+  await page.goto('admin/modul/termine?tab=xlsx');
+  await expect(page.locator('#xlsx_file')).toBeVisible();
+});
+
+test('Termine: XLSX-Import weist ungültige Dateien ab', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  await page.goto('admin/modul/termine?tab=xlsx');
+  await page.setInputFiles('#xlsx_file', { name: 'termine.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('kein zip') });
+  await submit(page, 'input[name="xlsx_upload"]');
+  await expect(page.locator('.notice-error, .flash-error, [class*=error]').first()).toContainText('keine gültige XLSX-Datei');
+  await expect(page.locator('#xlsx_file')).toBeVisible();
 });
 
 test('Termine: duplizieren ohne Sicherheitstoken wird abgewiesen', async ({ page }) => {

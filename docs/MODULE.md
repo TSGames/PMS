@@ -84,6 +84,23 @@ mit unbekannter Kennung zeigt einen Hinweis und steht im Protokoll. Die
 Kennungen `naechste`, `liste` und `kalender` sind vergeben, ebenso alles,
 was mit `kalender_` beginnt.
 
+**XLSX-Import** übernimmt Termine aus einer Excel-Tabelle (.xlsx, ein
+Termin je Zeile) in drei Schritten:
+
+1. Datei wählen.
+2. Spalten zuordnen: Datum (Pflicht), Uhrzeit, Ort, Titel, Typ und Gruppen.
+   Überschriften wie „Datum“ oder „Ort“ werden erkannt und vorbelegt.
+   Daten dürfen als Excel-Datum, als „04.12.2026“ oder ohne Jahr („04.12.“,
+   „Freitag, 04.12.“) dastehen; ohne Jahr gilt das angegebene, und springt
+   der Monat zurück, das nächste. Ohne Typspalte gelten Zeilen mit Titel als
+   Veranstaltung. Eine Uhrzeit vorn im Titel („17:30 Uhr Weihnachtsfeier“)
+   oder hinten im Ort wird herausgelöst.
+3. Prüfen: Jede Zeile zeigt, was übernommen würde. Was es schon gibt
+   (gleicher Tag, gleicher Typ, gleicher Ort bzw. Titel) und was in der
+   Datei doppelt steht, ist nicht angehakt; fehlerhafte Zeilen lassen sich
+   nicht importieren; „Ähnlich“ weist auf einen anderen Eintrag am selben
+   Tag hin. Importiert wird, was angehakt ist.
+
 **Altdaten übernehmen** liest die bisherigen Probenpläne: Für jede Gruppe
 wählen Sie die Unterkategorie, deren Inhalte ihre Pläne sind. Format wie
 bisher: erste Zeile das Jahr, dann je Zeile eine Singstunde („16.10.

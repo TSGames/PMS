@@ -12,6 +12,8 @@ use Pms\Module\Registry;
 require_once dirname(__DIR__, 2) . '/build/modules-index.php';
 require_once dirname(__DIR__, 2) . '/modules/mitglieder/src/Members.php';
 require_once dirname(__DIR__, 2) . '/modules/mitglieder/src/LegacyImport.php';
+require_once dirname(__DIR__, 2) . '/modules/termine/src/Events.php';
+require_once dirname(__DIR__, 2) . '/modules/termine/src/XlsxImport.php';
 
 /**
  * Module framework: index, installer and the import of the members module.
@@ -164,5 +166,52 @@ final class ModulesTest extends TestCase
         self::assertSame('passwd', $member['image'], 'only the file name survives');
         self::assertSame('1. Tenor', $member['voice']);
         self::assertSame('w', $member['flag']);
+    }
+
+    public function testXlsxDatesInTheUsualSpellings(): void
+    {
+        $year = 2026;
+        $month = 0;
+        $read = static function (string $value) use (&$year, &$month): array {
+            return \Pms\Modules\Termine\XlsxImport::date($value, $year, $month);
+        };
+
+        self::assertSame(['2026-12-04', ''], $read('Freitag, 04.12.'));
+        self::assertSame(['2027-01-08', ''], $read('08.01.'), 'the month goes back: next year');
+        self::assertSame(['2026-12-04', ''], $read('2026-12-04'));
+        self::assertSame(['2026-12-04', '19:30'], $read('4.12.26 19:30'));
+        self::assertSame(['2026-12-06', '16:00'], $read('Sonntag 06.12.2026 16 Uhr'));
+        self::assertSame(['', ''], $read('31.02.'));
+        self::assertSame(['', ''], $read('kein Datum'));
+    }
+
+    public function testXlsxTimes(): void
+    {
+        foreach (['20:00' => '20:00', '20.00' => '20:00', '20 Uhr' => '20:00', '20:30 Uhr' => '20:30', '20:00:00' => '20:00', '20' => '', '25:00' => '', 'abends' => ''] as $value => $expected) {
+            self::assertSame($expected, \Pms\Modules\Termine\XlsxImport::time((string)$value), (string)$value);
+        }
+    }
+
+    public function testATimeWrittenIntoAPlaceIsSplitOff(): void
+    {
+        $cases = [
+            'Mittelschmalkalden, 19:30 Uhr!!' => ['Mittelschmalkalden', '19:30'],
+            'Schmalkalden 19 Uhr' => ['Schmalkalden', '19:00'],
+            'Probe um 19.30 Uhr.' => ['Probe', '19:30'],
+            'Schmalkalden 19 Uhr,  wer es ermoeglichen kann' => ['Schmalkalden 19 Uhr,  wer es ermoeglichen kann', ''],
+            'Mittelschmalkalden (Donnerstag!)' => ['Mittelschmalkalden (Donnerstag!)', ''],
+            '19 Uhr' => ['19 Uhr', ''],
+        ];
+        foreach ($cases as $place => $expected) {
+            self::assertSame($expected, \Pms\Modules\Termine\Events::splitPlaceTime($place), $place);
+        }
+    }
+
+    public function testDuplicateKeysIgnoreCaseAndSpacing(): void
+    {
+        $key = [\Pms\Modules\Termine\XlsxImport::class, 'key'];
+        self::assertSame($key('probe', '2026-12-04', 'Wernshausen', ''), $key('probe', '2026-12-04', ' wernshausen  ', 'egal'));
+        self::assertNotSame($key('probe', '2026-12-04', 'Wernshausen', ''), $key('probe', '2026-12-04', 'Möckers', ''));
+        self::assertSame($key('veranstaltung', '2026-12-04', 'A', 'Konzert'), $key('veranstaltung', '2026-12-04', 'B', 'konzert'));
     }
 }
