@@ -106,6 +106,13 @@ final class Kernel
                 => self::page($request, $response, 'home', $modules, $moduleContent));
         }
 
+        // Endpoints of modules: JSON or files, no page frame
+        $app->map($methods, Routes::MODULE_ENDPOINT_PATH, static function (ServerRequestInterface $request, ResponseInterface $response, array $args) {
+            Request::bind($request, '');
+            self::moduleEndpoint((string)($args['modul'] ?? ''), (string)($args['endpoint'] ?? ''), $request->getMethod());
+            return $response;
+        });
+
         // Module
         $app->map($methods, Routes::MODULE_PATH, static function (ServerRequestInterface $request, ResponseInterface $response, array $args) use ($modules, $moduleContent) {
             // An enabled module with an area of its own runs through its
@@ -148,6 +155,44 @@ final class Kernel
 
             return self::page($request, $response, $action, $modules, $moduleContent);
         });
+    }
+
+    /**
+     * Runs an admin endpoint of a module. Only for logged-in users who may
+     * open the module's area, and on POST only with a valid CSRF token.
+     * Every refusal is JSON, since a script asked.
+     */
+    private static function moduleEndpoint(string $module, string $endpoint, string $method): void
+    {
+        $refuse = static function (string $message, int $status): void {
+            http_response_code($status);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => $message], JSON_UNESCAPED_UNICODE);
+        };
+
+        if (!Auth::isLoggedIn()) {
+            $refuse('Authentifizierung erforderlich', 401);
+            return;
+        }
+        if ($method === 'POST' && !\Pms\Support\Csrf::check()) {
+            $refuse('Ungültiges Sicherheitstoken', 403);
+            return;
+        }
+
+        $manifest = \Pms\Module\Registry::find($module);
+        $controller = $manifest?->controller ?? '';
+        if ($controller !== '' && is_subclass_of($controller, Controller::class)) {
+            /** @var Controller $instance */
+            $instance = new $controller();
+            if ($instance->permissionError() !== null) {
+                $refuse('Keine Berechtigung', 403);
+                return;
+            }
+        }
+
+        if (!\Pms\Module\Registry::runEndpoint($module, $endpoint, true)) {
+            $refuse('Unbekannte Schnittstelle', 404);
+        }
     }
 
     /**

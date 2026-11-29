@@ -34,7 +34,7 @@ final class CsrfMiddleware implements MiddlewareInterface
 
         // Die JSON-Schnittstellen prüfen selbst und antworten mit JSON; eine
         // Weiterleitung auf eine HTML-Seite wäre für sie unbrauchbar
-        if (Kernel::isEndpoint(Routes::currentAction())) {
+        if (Kernel::isEndpoint(Routes::currentAction()) || Routes::isModuleEndpoint()) {
             return $handler->handle($request);
         }
 

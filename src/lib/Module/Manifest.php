@@ -21,6 +21,13 @@ namespace Pms\Module;
  *         'placeholder_patterns' => ['probenplan_' => [View::class, 'summary']],
  *         'styles' => ['mitglieder.css'],  // from public/, for the website
  *         'scripts' => [],
+ *         // Addresses of their own, for output without page frame (an
+ *         // image, JSON, a calendar file). Public ones answer at
+ *         // module.php?m=<id>&e=<name>, admin ones at
+ *         // /admin/modul/<id>/<name> for logged-in users with a valid
+ *         // CSRF token on POST. The method sends headers and output itself.
+ *         'endpoints' => ['bild' => [Front::class, 'image']],
+ *         'admin_endpoints' => ['upload' => [Api::class, 'upload']],
  *     ];
  *
  * Classes of a module live under src/ in the namespace
@@ -33,6 +40,8 @@ final class Manifest
      * @param array<string, array{0: string, 1: string}> $placeholderPatterns prefix => target
      * @param list<string> $styles
      * @param list<string> $scripts
+     * @param array<string, array{0: string, 1: string}> $endpoints name => target, public
+     * @param array<string, array{0: string, 1: string}> $adminEndpoints name => target, logged in only
      */
     private function __construct(
         public readonly string $id,
@@ -46,6 +55,8 @@ final class Manifest
         public readonly array $placeholderPatterns,
         public readonly array $styles,
         public readonly array $scripts,
+        public readonly array $endpoints = [],
+        public readonly array $adminEndpoints = [],
     ) {
     }
 
@@ -71,29 +82,10 @@ final class Manifest
             $controller = '';
         }
 
-        $placeholders = [];
-        foreach ((array)($data['placeholders'] ?? []) as $key => $target) {
-            if (
-                is_string($key) && preg_match('/^#[a-z0-9_]+#$/', $key) === 1
-                && is_array($target) && count($target) === 2
-                && is_string($target[0]) && is_string($target[1])
-                && str_starts_with($target[0], $namespace)
-            ) {
-                $placeholders[$key] = [$target[0], $target[1]];
-            }
-        }
-
-        $patterns = [];
-        foreach ((array)($data['placeholder_patterns'] ?? []) as $prefix => $target) {
-            if (
-                is_string($prefix) && preg_match('/^[a-z][a-z0-9_]*_$/', $prefix) === 1
-                && is_array($target) && count($target) === 2
-                && is_string($target[0]) && is_string($target[1])
-                && str_starts_with($target[0], $namespace)
-            ) {
-                $patterns[$prefix] = [$target[0], $target[1]];
-            }
-        }
+        $placeholders = self::targets($data['placeholders'] ?? [], '/^#[a-z0-9_]+#$/', $namespace);
+        $patterns = self::targets($data['placeholder_patterns'] ?? [], '/^[a-z][a-z0-9_]*_$/', $namespace);
+        $endpoints = self::targets($data['endpoints'] ?? [], '/^[a-z][a-z0-9_]{0,30}$/', $namespace);
+        $adminEndpoints = self::targets($data['admin_endpoints'] ?? [], '/^[a-z][a-z0-9_]{0,30}$/', $namespace);
 
         return new self(
             $id,
@@ -107,7 +99,31 @@ final class Manifest
             $patterns,
             self::assetNames($data['styles'] ?? [], 'css'),
             self::assetNames($data['scripts'] ?? [], 'js'),
+            $endpoints,
+            $adminEndpoints,
         );
+    }
+
+    /**
+     * Entries "key => [class, method]" whose key matches the pattern and
+     * whose class lies in the module's own namespace; the rest is dropped.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private static function targets(mixed $entries, string $keyPattern, string $namespace): array
+    {
+        $result = [];
+        foreach ((array)$entries as $key => $target) {
+            if (
+                is_string($key) && preg_match($keyPattern, $key) === 1
+                && is_array($target) && count($target) === 2
+                && is_string($target[0] ?? null) && is_string($target[1] ?? null)
+                && str_starts_with($target[0], $namespace)
+            ) {
+                $result[$key] = [$target[0], $target[1]];
+            }
+        }
+        return $result;
     }
 
     /** Namespace of a module's classes, with trailing separator. */

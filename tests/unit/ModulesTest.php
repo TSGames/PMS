@@ -141,6 +141,19 @@ final class ModulesTest extends TestCase
         self::assertSame(['fremd_'], array_keys($manifest->placeholderPatterns));
     }
 
+    public function testEndpointsMustStayInTheModuleNamespace(): void
+    {
+        $directory = $this->target . '/fremd';
+        mkdir($directory, 0755, true);
+        file_put_contents($directory . '/module.php', "<?php return ['id' => 'fremd', 'endpoints' => ['bild' => ['Pms\\\\Modules\\\\Fremd\\\\Front', 'image'], 'auth' => ['Pms\\\\Support\\\\Auth', 'forget'], 'Bad' => ['Pms\\\\Modules\\\\Fremd\\\\Front', 'image'], 'x' => 'Pms\\\\Modules\\\\Fremd\\\\Front::image'], 'admin_endpoints' => ['upload' => ['Pms\\\\Modules\\\\Fremd\\\\Api', 'upload'], 'a/b' => ['Pms\\\\Modules\\\\Fremd\\\\Api', 'upload']]];");
+
+        $manifest = Manifest::load($directory);
+
+        self::assertNotNull($manifest);
+        self::assertSame(['bild' => ['Pms\\Modules\\Fremd\\Front', 'image']], $manifest->endpoints);
+        self::assertSame(['upload'], array_keys($manifest->adminEndpoints));
+    }
+
     public function testTheMemberVariableFormatIsParsed(): void
     {
         $member = \Pms\Modules\Mitglieder\LegacyImport::parse("Simon\nThomas\n15.05.1961\n\n1987\nthomas_s.jpg\nBass 2\n");

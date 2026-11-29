@@ -47,6 +47,19 @@ final class Routes
     /** Pfad des Einstiegsskripts, das die Module anzeigt. */
     public const MODULE_PATH = '/admin/modul/{modul}';
 
+    /** Endpoint of a module for logged-in users (Manifest: admin_endpoints). */
+    public const MODULE_ENDPOINT_PATH = '/admin/modul/{modul}/{endpoint}';
+
+    /** Is this request aimed at a module endpoint? */
+    public static function isModuleEndpoint(): bool
+    {
+        $path = (string)parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+        $prefix = self::basePath() . '/admin/modul/';
+
+        return str_starts_with($path, $prefix)
+            && preg_match('#^[a-z][a-z0-9_]*/[a-z][a-z0-9_]*$#', substr($path, strlen($prefix))) === 1;
+    }
+
     /** Die frühere Adresse; beantwortet alte Verweise. */
     public const LEGACY_PATH = '/admin.php';
 
@@ -156,7 +169,8 @@ final class Routes
         $prefix = self::basePath() . '/admin/modul/';
 
         if (str_starts_with($path, $prefix)) {
-            return trim(substr($path, strlen($prefix)), '/');
+            // /admin/modul/<id>/<endpoint> belongs to the module <id>
+            return explode('/', trim(substr($path, strlen($prefix)), '/'))[0];
         }
 
         $legacy = $_GET['modul'] ?? '';

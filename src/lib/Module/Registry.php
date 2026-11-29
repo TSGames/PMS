@@ -274,6 +274,43 @@ final class Registry
         return $html;
     }
 
+    /**
+     * Runs an endpoint of an enabled module (see Manifest: endpoints,
+     * admin_endpoints). False if there is no such endpoint - the caller
+     * answers with 404 then. Access checks are the caller's job.
+     */
+    public static function runEndpoint(string $module, string $name, bool $admin): bool
+    {
+        $manifest = self::validId($module) ? self::find($module) : null;
+        if ($manifest === null) {
+            return false;
+        }
+        $target = ($admin ? $manifest->adminEndpoints : $manifest->endpoints)[$name] ?? null;
+        if ($target === null || !is_callable($target)) {
+            return false;
+        }
+
+        [$class, $method] = $target;
+        $class::$method();
+        return true;
+    }
+
+    /**
+     * Address of a public endpoint, not escaped.
+     *
+     * @param array<string, string|int> $params
+     */
+    public static function endpointUrl(string $module, string $name, array $params = []): string
+    {
+        return \Pms\Support\Url::asset('module.php') . '?' . http_build_query(['m' => $module, 'e' => $name] + $params);
+    }
+
+    /** Address of an admin endpoint, not escaped. */
+    public static function adminEndpointUrl(string $module, string $name): string
+    {
+        return \Pms\Support\Url::base() . '/admin/modul/' . $module . '/' . $name;
+    }
+
     /** Address of a file from public/, escaped for use in an attribute. */
     public static function assetUrl(Manifest $manifest, string $file): string
     {
