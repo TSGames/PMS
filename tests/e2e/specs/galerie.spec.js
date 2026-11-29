@@ -422,6 +422,7 @@ test('Teilen vom Handy: viele große Fotos landen verkleinert in einem neuen Alb
 
   await expect(page.locator('[data-share-previews] figure')).toHaveCount(3);
   await expect(page.locator('[data-share-count]')).toHaveText('3 Bilder');
+  await expect(page.locator('[data-share-missing]')).toBeHidden();
   await expectNoPhpError(page);
 
   const target = page.locator('[data-galerie-share]');
@@ -445,12 +446,14 @@ test('Teilen vom Handy: viele große Fotos landen verkleinert in einem neuen Alb
   // Taken over: the shared files are gone from the browser
   await page.goBack();
   await expect(page.locator('[data-share-missing]')).toBeVisible();
+  await expect(page.locator('[data-galerie-share]')).toBeHidden();
 });
 
 test('Teilen vom Handy: in einen Inhalt einfügen läuft wie bisher über den Server', async ({ page }) => {
   await enableGallery(page);
   await shareFromPhone(page, [makeImage(tmpFile('inhalt.jpg'), 1200, 900, 60)]);
   await expect(page.locator('[data-share-previews] figure')).toHaveCount(1);
+  await expect(page.locator('[data-share-missing]')).toBeHidden();
 
   await page.locator('[data-share-content]').click();
   await page.waitForURL(/geteiltes-bild$/);

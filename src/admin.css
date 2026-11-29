@@ -13,6 +13,12 @@
    ========================================================================== */
 
 /* ---------------------------------------------------------------- 1. Token */
+/* The hidden attribute always wins: classes such as .notice set display
+   and would otherwise show elements a script has hidden (share page) */
+[hidden] {
+    display: none !important;
+}
+
 :root {
     /* Akzent */
     --c-accent:        #4f46e5;

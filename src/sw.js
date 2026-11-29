@@ -10,7 +10,7 @@
  * das Installieren erst gar nicht an - mehr braucht es dafür nicht.
  */
 
-const CACHE = 'pms-admin-shell-v5';
+const CACHE = 'pms-admin-shell-v6';
 
 const SHELL_ASSETS = [
     'admin.css',
