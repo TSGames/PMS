@@ -113,8 +113,7 @@
 						// showed paths and the stack trace to every visitor.
 						while(ob_get_level()>$ob_level) ob_end_clean();
 						error_log("PMS [php] block failed: ".get_class($e).": ".$e->getMessage());
-						global $item_allowed_edit;
-						if(!empty($item_allowed_edit))
+						if(!empty($GLOBALS['item_allowed_edit']))
 							{
 							$str.='<div class="php_block_error">Fehler im &#91;php]-Block: '
 								.str_replace("[","&#91;",htmlspecialchars(get_class($e).": ".$e->getMessage(),ENT_QUOTES,"UTF-8")).'</div>';
