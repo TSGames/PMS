@@ -10,10 +10,53 @@ namespace Pms\Modules\Mitglieder;
  */
 final class View
 {
-    /** #mitglieder# - all visible members. */
+    /** #mitglieder# - all visible members, with a filter by choir and voice. */
     public static function all(): string
     {
-        return self::cards(Members::visible());
+        $members = Members::visible();
+        return self::filters($members) . self::cards($members);
+    }
+
+    /**
+     * Buttons to filter the cards by choir and voice. Only values that
+     * occur are offered, and a group of buttons only when there is a choice.
+     * Without JavaScript the bar stays hidden and all cards show
+     * (mitglieder.js does the filtering).
+     *
+     * @param list<object> $members
+     */
+    private static function filters(array $members): string
+    {
+        $bar = '';
+        foreach (['choir' => ['Chor', 'Alle Chöre', 'chor'], 'voice' => ['Stimme', 'Alle Stimmen', 'stimme']] as $group => [$label, $all, $key]) {
+            $present = [];
+            foreach ($members as $member) {
+                if ((int)$member->$group > 0 && (string)$member->{$group . '_label'} !== '') {
+                    $present[(int)$member->$group] = true;
+                }
+            }
+            $options = array_filter(
+                Members::optionLabels($group),
+                static fn(int $id): bool => isset($present[$id]),
+                ARRAY_FILTER_USE_KEY
+            );
+            if (count($options) < 2) {
+                continue;
+            }
+
+            $bar .= '<div class="mitglieder-filtergruppe" role="group" aria-label="' . self::e($label) . '" data-filter="' . $key . '">'
+                . '<span class="mitglieder-filterlabel">' . self::e($label) . ':</span>'
+                . '<button type="button" data-wert="" aria-pressed="true">' . self::e($all) . '</button>';
+            foreach ($options as $id => $name) {
+                $bar .= '<button type="button" data-wert="' . (int)$id . '" aria-pressed="false">' . self::e($name) . '</button>';
+            }
+            $bar .= '</div>';
+        }
+
+        return $bar === ''
+            ? ''
+            : '<div class="mitglieder-filter" hidden>' . $bar
+                . '<p class="mitglieder-anzahl" aria-live="polite"></p></div>';
     }
 
     /** #mitglieder_geburtstage# - birthdays of the current month, by day. */
@@ -49,7 +92,8 @@ final class View
 
         foreach ($members as $member) {
             $color = preg_match('/^#[0-9a-fA-F]{6}$/', (string)$member->choir_color) === 1 ? (string)$member->choir_color : '';
-            $html .= '<article class="mitglied"' . ($color === '' ? '' : ' style="--mitglied-farbe:' . $color . '"') . '>';
+            $html .= '<article class="mitglied" data-chor="' . (int)$member->choir . '" data-stimme="' . (int)$member->voice . '"'
+                . ($color === '' ? '' : ' style="--mitglied-farbe:' . $color . '"') . '>';
 
             $image = Members::imageUrl($member);
             $html .= $image === ''

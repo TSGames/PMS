@@ -47,3 +47,21 @@
    text at a reading width). */
 .members:has(> .mod-mitglieder) { display: block; }
 .content_text:has(.mod-mitglieder) { max-width: none; }
+
+/* Filter by choir and voice */
+.mitglieder-filter { margin: 8px 0 4px; }
+.mitglieder-filtergruppe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.mitglieder-filterlabel { font-weight: 600; margin-right: 4px; }
+.mitglieder-filtergruppe button {
+    padding: 6px 12px;
+    border: 1px solid #ccc;
+    border-radius: 999px;
+    background: #fff;
+    color: #333;
+    font: inherit;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+.mitglieder-filtergruppe button[aria-pressed="true"] { background: #333; border-color: #333; color: #fff; }
+.mitglieder-anzahl { margin: 4px 0 0; font-size: 0.9em; color: #666; }
+.mitglied[hidden] { display: none; }

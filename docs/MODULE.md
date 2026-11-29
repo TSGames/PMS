@@ -29,9 +29,18 @@ trägt zusätzlich die Farbe seiner Karten.
 
 | Platzhalter | Zeigt |
 | --- | --- |
-| `#mitglieder#` | alle sichtbaren Mitglieder als Karten |
+| `#mitglieder#` | alle sichtbaren Mitglieder als Karten, darüber Filter nach Chor und Stimme |
 | `#mitglieder_geburtstage#` | die Geburtstage des laufenden Monats, nach Tag geordnet |
 | `#mitglieder_anzahl#` | die Zahl der sichtbaren Mitglieder |
+
+Die Filter über `#mitglieder#` bieten nur Chöre und Stimmen an, die
+vorkommen, und erscheinen erst, wenn es mindestens zwei zur Auswahl gibt.
+Ohne JavaScript bleiben sie aus und alle Mitglieder stehen da.
+
+In der Liste im Backend finden die Filter auch Mitglieder ohne Chor oder
+ohne Stimme (dazu zählt ein Wert, der inzwischen gelöscht ist) sowie unter
+„Fehlende Angabe“ Mitglieder ohne Bild, ohne Geburtsdatum, ohne
+Beitrittsjahr oder die nicht auf der Website stehen.
 
 **Altdaten übernehmen** liest Mitglieder ein, die bisher als Variablen
 `#mitglied_…#` gepflegt wurden (je Zeile: Name, Vorname, Geburtstag,

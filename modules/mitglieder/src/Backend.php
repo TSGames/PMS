@@ -20,6 +20,14 @@ use Pms\Support\Request;
  */
 final class Backend extends Controller
 {
+    /** Filter "missing": key => [label, SQL condition on fixed columns]. */
+    private const MISSING = [
+        'bild' => ['Ohne Bild', "image = ''"],
+        'geburtstag' => ['Ohne Geburtsdatum', "birthday = ''"],
+        'beitritt' => ['Ohne Beitrittsjahr', 'joined = 0'],
+        'versteckt' => ['Nicht auf der Website', 'visible = 0'],
+    ];
+
     #[\Override]
     public function action(): string
     {
@@ -209,8 +217,11 @@ final class Backend extends Controller
 
     private function membersOverview(): string
     {
+        // 0 = all, -1 = members without a value (or with one that was deleted)
         $voice = Request::queryInt('voice', 0);
         $choir = Request::queryInt('choir', 0);
+        $missing = Request::string('fehlt');
+        $missing = isset(self::MISSING[$missing]) ? $missing : '';
         $voices = Members::optionLabels('voice');
         $choirs = Members::optionLabels('choir');
 
@@ -218,13 +229,21 @@ final class Backend extends Controller
             ->searchIn(['lastname', 'firstname'])
             ->sortableBy(['name' => 'lastname', 'birthday' => 'birthday', 'joined' => 'joined', 'visible' => 'visible'])
             ->orderedBy('lastname, firstname')
-            ->keep('voice', $voice > 0 ? (string)$voice : '')
-            ->keep('choir', $choir > 0 ? (string)$choir : '');
-        if ($voice > 0) {
-            $list->where('voice = :voice', ['voice' => $voice]);
+            ->keep('voice', $voice !== 0 ? (string)$voice : '')
+            ->keep('choir', $choir !== 0 ? (string)$choir : '')
+            ->keep('fehlt', $missing);
+        foreach (['voice' => $voice, 'choir' => $choir] as $column => $value) {
+            if ($value > 0) {
+                $list->where($column . ' = :' . $column, [$column => $value]);
+            } elseif ($value === -1) {
+                $list->where(
+                    $column . ' NOT IN (SELECT id FROM ' . Db::table(Members::OPTION) . ' WHERE grp = :grp_' . $column . ')',
+                    ['grp_' . $column => $column]
+                );
+            }
         }
-        if ($choir > 0) {
-            $list->where('choir = :choir', ['choir' => $choir]);
+        if ($missing !== '') {
+            $list->where(self::MISSING[$missing][1]);
         }
         $list->load();
 
@@ -251,8 +270,9 @@ final class Backend extends Controller
         )
             . $this->tabs('members')
             . Components::toolbar($this->action(), $list, [
-                ['name' => 'voice', 'label' => 'Stimme', 'options' => [0 => 'Alle Stimmen'] + $voices, 'value' => $voice],
-                ['name' => 'choir', 'label' => 'Chor', 'options' => [0 => 'Alle Chöre'] + $choirs, 'value' => $choir],
+                ['name' => 'voice', 'label' => 'Stimme', 'options' => [0 => 'Alle Stimmen'] + $voices + [-1 => '– ohne Stimme –'], 'value' => $voice],
+                ['name' => 'choir', 'label' => 'Chor', 'options' => [0 => 'Alle Chöre'] + $choirs + [-1 => '– ohne Chor –'], 'value' => $choir],
+                ['name' => 'fehlt', 'label' => 'Fehlende Angabe', 'options' => ['' => 'Alle Angaben'] + array_map(static fn(array $m): string => $m[0], self::MISSING), 'value' => $missing],
             ], 'Mitglied suchen')
             . Components::table(
                 [

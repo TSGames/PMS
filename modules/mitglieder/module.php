@@ -6,7 +6,7 @@
 return [
     'id' => 'mitglieder',
     'name' => 'Mitglieder',
-    'version' => '1.0.1',
+    'version' => '1.1.0',
     'description' => 'Mitglieder mit Bild, Stimme, Chor und Beitrittsjahr pflegen; Liste und Geburtstage für die Website.',
     'icon' => 'users',
     'controller' => \Pms\Modules\Mitglieder\Backend::class,
@@ -16,4 +16,5 @@ return [
         '#mitglieder_anzahl#' => [\Pms\Modules\Mitglieder\View::class, 'count'],
     ],
     'styles' => ['mitglieder.css'],
+    'scripts' => ['mitglieder.js'],
 ];

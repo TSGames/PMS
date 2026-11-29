@@ -203,6 +203,51 @@ async function createGroup(page, name, slug, eventsFrom = '') {
   await expect(page.locator('table.data-table')).toContainText(`#probenplan_${slug}#`);
 }
 
+test('Mitglieder: Website filtert nach Chor und Stimme, Backend findet fehlende Angaben', async ({ page }) => {
+  await enableModule(page, 'Mitglieder');
+  exec(`INSERT INTO mod_mitglieder_option (id, grp, label, sort) VALUES (101, 'choir', 'Möckers', 1), (102, 'choir', 'Wernshausen', 2)`);
+  const bass = sql("SELECT id FROM mod_mitglieder_option WHERE label = '2. Bass'");
+  const tenor = sql("SELECT id FROM mod_mitglieder_option WHERE label = '1. Tenor'");
+  exec(`INSERT INTO mod_mitglieder_member (lastname, firstname, birthday, joined, voice, choir, visible) VALUES
+    ('Arnold', 'A', '1960-01-01', 1980, ${bass}, 101, 1),
+    ('Bauer', 'B', '1961-01-01', 1981, ${tenor}, 101, 1),
+    ('Claus', 'C', '1962-01-01', 0, ${bass}, 102, 1),
+    ('Dietz', 'D', '', 1983, 0, 0, 1)`);
+  exec("UPDATE item SET content = '#mitglieder#' WHERE id = 2");
+
+  await page.goto('index.php?item=2');
+  const filter = page.locator('.mitglieder-filter');
+  await expect(filter).toBeVisible();
+  await expect(filter.locator('.mitglieder-anzahl')).toHaveText('4 Sänger');
+  await filter.getByRole('button', { name: 'Möckers' }).click();
+  await expect(page.locator('.mitglied:visible')).toHaveCount(2);
+  await filter.getByRole('button', { name: '2. Bass' }).click();
+  await expect(page.locator('.mitglied:visible')).toHaveCount(1);
+  await expect(page.locator('.mitglied:visible')).toContainText('Arnold');
+  await expect(filter.locator('.mitglieder-anzahl')).toHaveText('1 Sänger');
+  await filter.getByRole('button', { name: 'Alle Chöre' }).click();
+  await expect(page.locator('.mitglied:visible')).toHaveCount(2);
+  // Nur Stimmen, die vorkommen
+  await expect(filter.getByRole('button', { name: '2. Tenor' })).toHaveCount(0);
+
+  // Backend: leere Werte finden
+  await page.goto('admin/modul/mitglieder?choir=-1');
+  await expect(page.locator('table.data-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('table.data-table')).toContainText('Dietz');
+  await page.goto('admin/modul/mitglieder?voice=-1');
+  await expect(page.locator('table.data-table')).toContainText('Dietz');
+  await page.goto('admin/modul/mitglieder?fehlt=beitritt');
+  await expect(page.locator('table.data-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('table.data-table')).toContainText('Claus');
+  await page.goto('admin/modul/mitglieder?fehlt=bild');
+  await expect(page.locator('table.data-table tbody tr')).toHaveCount(4);
+  // Ein gelöschter Chor zählt als "ohne Chor"
+  exec('DELETE FROM mod_mitglieder_option WHERE id = 102');
+  await page.goto('admin/modul/mitglieder?choir=-1');
+  await expect(page.locator('table.data-table tbody tr')).toHaveCount(2);
+  await expect(page.locator('#filter-choir')).toHaveValue('-1');
+});
+
 test('Termine: anlegen, Titel nur bei Veranstaltungen, Gruppen, duplizieren, löschen', async ({ page }) => {
   await enableModule(page, 'Termine');
   await createGroup(page, 'Chorgemeinschaft', 'chor');

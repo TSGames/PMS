@@ -3,16 +3,17 @@
         {
             "id": "mitglieder",
             "name": "Mitglieder",
-            "version": "1.0.1",
+            "version": "1.1.0",
             "description": "Mitglieder mit Bild, Stimme, Chor und Beitrittsjahr pflegen; Liste und Geburtstage für die Website.",
             "files": {
-                "module.php": "a33d679c36154b5599395c2de416f9b9fc70657a28c548c64a4461033460b142",
-                "public/mitglieder.css": "13b889e88a5a0c8b1e1a3330c9635dbea0dc0506988a09729fdd23568d5a51d7",
+                "module.php": "3690afb86d742d7661024202dbe4d698ac9e076f54672819d2962ec8ad5c8951",
+                "public/mitglieder.css": "7589908f78ff1ea8fddce6b077c46fc965473df97310924d3d7d5025d2f3c87c",
+                "public/mitglieder.js": "a0fefb32b8a60b834b428710d5a1dc8b1c3614eecec818db001ed92628934835",
                 "schema.sql": "629bf7aeb0825af12dc02a99be1d9f3be89507557bde726b7068149b0fd3f827",
-                "src/Backend.php": "9ce26e1a28058d780eb0e7bf6270d64ad64c3d2a9dc2851d8f71e1e9ee8258dd",
+                "src/Backend.php": "cc7179d96c3347990c7d15e5a015a1cf49a45feb51ff7045fde80a6812098141",
                 "src/LegacyImport.php": "2ec23c55df5da683e80cfd135833bd606e720788f40f9864d3b7fdd85e0fcfb6",
                 "src/Members.php": "0c70e4bb6be95a8c294d7c3eba61cfc076eebd02bc44095f67c650e2ae6f7f31",
-                "src/View.php": "c8a36dde65b37aa81a34f4ffdd3d29b2d1358dada29b82c5cd2afd1ea11b7745"
+                "src/View.php": "7022d0d778abbdd26d000526d92490646dbb4cc5708a71e7a581c9b92a19f072"
             }
         },
         {
