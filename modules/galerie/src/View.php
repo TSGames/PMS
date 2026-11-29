@@ -1,0 +1,197 @@
+<?php
+
+namespace Pms\Modules\Galerie;
+
+use Pms\Module\Registry;
+
+/**
+ * Output of the placeholders on the website.
+ *
+ * #galerie#: albums grouped by year; ?album=<slug> on the same page opens
+ * an album. #galerie_<slug>#: one album embedded. Internal albums only
+ * appear with access (Access::canSeeInternal()); without it they do not
+ * exist anywhere, not even in a count.
+ *
+ * The markup is what galerie.js turns into the lightbox (PhotoSwipe): each
+ * thumbnail links to the full picture and carries its size, so the
+ * lightbox opens without layout jumps and works without JavaScript too.
+ */
+final class View
+{
+    public const ALBUM_PARAM = 'album';
+
+    public static function overview(): string
+    {
+        $internal = Access::canSeeInternal();
+
+        $slug = $_GET[self::ALBUM_PARAM] ?? '';
+        if (is_string($slug) && $slug !== '') {
+            $album = Albums::findBySlug($slug);
+            if ($album !== null && ((int)$album->intern === 0 || $internal)) {
+                return '<div class="galerie">'
+                    . '<p class="galerie-back"><a href="' . self::e(self::pageUrl(null)) . '">&#8249; Alle Alben</a></p>'
+                    . self::albumHtml($album, true)
+                    . '</div>';
+            }
+        }
+
+        $byYear = [];
+        foreach (Albums::all($internal) as $album) {
+            if ((int)$album->pictures === 0) {
+                continue;
+            }
+            $year = preg_match('/^\d{4}/', (string)$album->date, $m) === 1 ? $m[0] : 'Ohne Datum';
+            $byYear[$year][] = $album;
+        }
+
+        $html = '<div class="galerie">';
+        if ($byYear === []) {
+            $html .= '<p class="galerie-empty">Noch keine Alben.</p>';
+        }
+        if (count($byYear) > 1) {
+            $html .= '<nav class="galerie-years" aria-label="Jahre">';
+            foreach (array_keys($byYear) as $year) {
+                $html .= '<a href="#galerie-' . self::e((string)$year) . '">' . self::e((string)$year) . '</a>';
+            }
+            $html .= '</nav>';
+        }
+
+        foreach ($byYear as $year => $albums) {
+            $html .= '<section class="galerie-year" id="galerie-' . self::e((string)$year) . '">'
+                . '<h3>' . self::e((string)$year) . '</h3><div class="galerie-cards">';
+            foreach ($albums as $album) {
+                $html .= self::card($album);
+            }
+            $html .= '</div></section>';
+        }
+
+        return $html . self::accessBox($internal) . '</div>';
+    }
+
+    /** #galerie_<slug>#: null keeps the placeholder for an unknown album. */
+    public static function album(string $slug): ?string
+    {
+        $album = Albums::findBySlug($slug);
+        if ($album === null) {
+            return null;
+        }
+        if ((int)$album->intern === 1 && !Access::canSeeInternal()) {
+            return '';
+        }
+        return '<div class="galerie">' . self::albumHtml($album, false) . '</div>';
+    }
+
+    private static function card(object $album): string
+    {
+        $cover = $album->cover_picture;
+        $image = '';
+        $style = '';
+        if ($cover !== null) {
+            $style = ' style="background-color:' . self::e((string)$cover->color) . '"';
+            $image = '<img src="' . self::e(self::imageUrl($cover, true)) . '" alt="" loading="lazy"'
+                . ' width="' . (int)$cover->thumb_width . '" height="' . (int)$cover->thumb_height . '">';
+        }
+
+        return '<a class="galerie-card" href="' . self::e(self::pageUrl((string)$album->slug)) . '">'
+            . '<span class="galerie-cover"' . $style . '>' . $image
+            . ((int)$album->intern === 1 ? '<span class="galerie-badge">intern</span>' : '') . '</span>'
+            . '<span class="galerie-card-text"><strong>' . self::e((string)$album->title) . '</strong>'
+            . '<small>' . self::e(self::meta($album->date, (int)$album->pictures)) . '</small></span></a>';
+    }
+
+    private static function albumHtml(object $album, bool $withTitle): string
+    {
+        $pictures = Albums::pictures((int)$album->id);
+
+        $html = '';
+        if ($withTitle) {
+            $html .= '<h2 class="galerie-title">' . self::e((string)$album->title)
+                . ((int)$album->intern === 1 ? ' <span class="galerie-badge">intern</span>' : '') . '</h2>'
+                . '<p class="galerie-meta">' . self::e(self::meta($album->date, count($pictures))) . '</p>';
+        }
+        if ((string)$album->description !== '') {
+            $html .= '<p class="galerie-description">' . nl2br(self::e((string)$album->description)) . '</p>';
+        }
+
+        $html .= '<div class="galerie-grid" data-galerie>';
+        foreach ($pictures as $picture) {
+            $caption = (string)$picture->caption;
+            $html .= '<a href="' . self::e(self::imageUrl($picture, false)) . '"'
+                . ' data-pswp-width="' . (int)$picture->width . '" data-pswp-height="' . (int)$picture->height . '"'
+                . ($caption !== '' ? ' data-caption="' . self::e($caption) . '"' : '')
+                . ' style="background-color:' . self::e((string)$picture->color) . '">'
+                . '<img src="' . self::e(self::imageUrl($picture, true)) . '" alt="' . self::e($caption) . '" loading="lazy"'
+                . ' width="' . (int)$picture->thumb_width . '" height="' . (int)$picture->thumb_height . '"></a>';
+        }
+        return $html . '</div>';
+    }
+
+    /** Small form for the access code; only where a code is set and needed. */
+    private static function accessBox(bool $internal): string
+    {
+        if (Access::code() === '') {
+            return '';
+        }
+        $here = self::currentPath();
+        $action = self::e(Registry::endpointUrl('galerie', 'zugang'));
+
+        if ($internal && !\Pms\Support\Auth::isLoggedIn()) {
+            return '<form class="galerie-access" method="post" action="' . $action . '">'
+                . '<input type="hidden" name="ziel" value="' . self::e($here) . '">'
+                . '<button type="submit" name="abmelden" value="1" class="galerie-link">Zugang zu internen Alben auf diesem Gerät beenden</button>'
+                . '</form>';
+        }
+        if ($internal) {
+            return '';
+        }
+
+        $failed = ($_GET['zugang'] ?? '') === 'fehler';
+        return '<details class="galerie-access"' . ($failed ? ' open' : '') . '>'
+            . '<summary>Zugangscode eingeben</summary>'
+            . '<form method="post" action="' . $action . '">'
+            . '<input type="hidden" name="ziel" value="' . self::e($here) . '">'
+            . '<label>Zugangscode <input type="text" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label> '
+            . '<button type="submit">Öffnen</button>'
+            . ($failed ? '<p class="galerie-error">Der Code stimmt nicht oder es gab zu viele Versuche.</p>' : '')
+            . '</form></details>';
+    }
+
+    private static function meta(mixed $date, int $count): string
+    {
+        $parts = [];
+        if ((string)$date !== '') {
+            $parts[] = Albums::germanDate((string)$date);
+        }
+        $parts[] = $count === 1 ? '1 Bild' : $count . ' Bilder';
+        return implode(' · ', $parts);
+    }
+
+    public static function imageUrl(object $picture, bool $thumb): string
+    {
+        return Registry::endpointUrl('galerie', 'bild', ['id' => (int)$picture->id] + ($thumb ? ['t' => 1] : []));
+    }
+
+    /** This page with ?album=<slug>, or without it for null. */
+    private static function pageUrl(?string $slug): string
+    {
+        $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+        $path = (string)parse_url($uri, PHP_URL_PATH);
+        parse_str((string)parse_url($uri, PHP_URL_QUERY), $query);
+        unset($query[self::ALBUM_PARAM], $query['zugang']);
+        if ($slug !== null) {
+            $query[self::ALBUM_PARAM] = $slug;
+        }
+        return $path . ($query === [] ? '' : '?' . http_build_query($query));
+    }
+
+    private static function currentPath(): string
+    {
+        $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+        return str_starts_with($uri, '/') ? $uri : '/';
+    }
+
+    private static function e(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+    }
+}

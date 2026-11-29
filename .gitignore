@@ -16,3 +16,4 @@
 # vendor/ kopiert; lokal als Symlink von tests/mock/setup.php angelegt.
 # Quill, der zweite wählbare Editor, liegt fertig gebaut in src/js/vendor.
 /src/tinymce
+/src/galerie-import-test/

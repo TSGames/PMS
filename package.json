@@ -4,10 +4,12 @@
   "private": true,
   "description": "Fremdbibliotheken des Admin-Backends. Sie werden lokal ausgeliefert, nicht von einem CDN geladen.",
   "scripts": {
-    "vendor": "npm run vendor:alpine && npm run vendor:editor && npm run vendor:quill",
+    "vendor": "npm run vendor:alpine && npm run vendor:editor && npm run vendor:quill && npm run vendor:photoswipe && npm run vendor:qrcode",
     "vendor:alpine": "cp node_modules/alpinejs/dist/cdn.min.js src/js/vendor/alpine.min.js",
     "vendor:editor": "esbuild build/editor.js --bundle --minify --format=iife --legal-comments=none --outfile=src/js/vendor/editor.js",
-    "vendor:quill": "esbuild build/quill.js --bundle --minify --format=iife --legal-comments=none --outfile=src/js/vendor/quill.js && cp node_modules/quill/dist/quill.snow.css src/css/quill.snow.css"
+    "vendor:quill": "esbuild build/quill.js --bundle --minify --format=iife --legal-comments=none --outfile=src/js/vendor/quill.js && cp node_modules/quill/dist/quill.snow.css src/css/quill.snow.css",
+    "vendor:photoswipe": "esbuild build/photoswipe.js --bundle --minify --format=iife --legal-comments=none \"--banner:js=/*! PhotoSwipe 5.4.4 | MIT License | (c) Dmytro Semenov | photoswipe.com */\" --outfile=modules/galerie/public/photoswipe.js && cp node_modules/photoswipe/dist/photoswipe.css modules/galerie/public/photoswipe.css",
+    "vendor:qrcode": "esbuild build/qrcode.js --bundle --minify --format=iife --legal-comments=none \"--banner:js=/*! qrcode-generator 1.4.4 | MIT License | (c) Kazuhiko Arase */\" --outfile=modules/galerie/public/qrcode.js"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.1",
@@ -17,6 +19,8 @@
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.38.6",
     "alpinejs": "3.17.3",
+    "photoswipe": "5.4.4",
+    "qrcode-generator": "1.4.4",
     "quill": "^2.0.3"
   },
   "devDependencies": {

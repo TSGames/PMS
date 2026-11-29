@@ -1,0 +1,51 @@
+/* Gallery module in the backend */
+.galerie-admin-thumb { display: block; width: 48px; height: 36px; object-fit: cover; border-radius: 4px; background: var(--surface-2, #eee); }
+
+.galerie-admin-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.galerie-admin-filter input[type=search] { flex: 1 1 200px; }
+
+.galerie-drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 28px 16px;
+    border: 2px dashed var(--border, #bbb);
+    border-radius: 10px;
+    text-align: center;
+    cursor: pointer;
+}
+.galerie-drop.is-over { border-color: var(--accent, #2e86c1); background: rgba(46, 134, 193, 0.06); }
+.galerie-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.galerie-drop span { font-weight: 600; }
+.galerie-drop small { opacity: 0.75; }
+.galerie-drop:focus-within { outline: 2px solid var(--accent, #2e86c1); outline-offset: 2px; }
+
+.galerie-progress { margin: 10px 0 0; padding-left: 20px; font-size: 0.92em; }
+.galerie-progress li.ok { color: var(--success, #1e8449); }
+.galerie-progress li.error { color: var(--danger, #c0392b); }
+
+.galerie-admin-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 12px;
+}
+.galerie-admin-item { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.galerie-admin-item a { display: block; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 6px; }
+.galerie-admin-item img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.galerie-admin-item figcaption { display: flex; flex-direction: column; gap: 4px; }
+.galerie-admin-item input[type=text] { width: 100%; box-sizing: border-box; }
+.galerie-admin-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.85em; }
+.galerie-admin-row label { display: inline-flex; align-items: center; gap: 4px; }
+
+.galerie-code { font-size: 1.3em; letter-spacing: 0.08em; }
+.galerie-qr { width: 220px; max-width: 100%; margin: 8px 0; background: #fff; padding: 8px; border-radius: 6px; }
+.galerie-qr svg { display: block; width: 100%; height: auto; }
+
+@media print {
+    body * { visibility: hidden; }
+    .galerie-access-card, .galerie-access-card * { visibility: visible; }
+    .galerie-access-card { position: absolute; top: 0; left: 0; right: 0; box-shadow: none; border: 0; }
+    .galerie-access-card .form-actions { display: none; }
+    .galerie-qr { width: 7cm; }
+}

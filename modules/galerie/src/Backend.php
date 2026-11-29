@@ -1,0 +1,657 @@
+<?php
+
+namespace Pms\Modules\Galerie;
+
+use Pms\Backend\Controller\Controller;
+use Pms\Backend\View\Components;
+use Pms\Backend\View\Form;
+use Pms\Data\Db;
+use Pms\Module\Registry;
+use Pms\Support\Csrf;
+use Pms\Support\Errors;
+use Pms\Support\Flash;
+use Pms\Support\Html;
+use Pms\Support\Request;
+
+/**
+ * Backend area of the gallery: albums with their pictures, the access code.
+ *
+ * Follows the pattern of every backend controller (process input, ask
+ * before deleting, render); see src/backend/README.md. Pictures are
+ * uploaded one by one through the admin endpoint "upload" (Api), after the
+ * browser shrank them (public/galerie-admin.js).
+ */
+final class Backend extends Controller
+{
+    private const TABS = ['albums' => 'Alben', 'access' => 'Zugang', 'import' => 'Altbestand übernehmen'];
+
+    /** Session key: folder and selection of a running import. */
+    private const IMPORT_SESSION = 'mod_galerie_import';
+
+    #[\Override]
+    public function action(): string
+    {
+        return 'mod_galerie';
+    }
+
+    #[\Override]
+    public function handle(): string
+    {
+        if (Request::submitted('album')) {
+            $entered = $this->saveAlbum();
+            if ($entered !== null) {
+                return $this->albumForm($entered);
+            }
+        }
+        if (Request::submitted('pictures') || Request::string('move') !== '') {
+            $this->savePictures();
+        }
+        if (Request::submitted('pictures_delete')) {
+            $page = $this->confirmPictures();
+            if ($page !== null) {
+                return $page;
+            }
+        }
+        if (Request::submitted('access_code')) {
+            $this->saveCode();
+        }
+        if (Request::submitted('access_settings')) {
+            $this->saveSettings();
+        }
+        if (Request::submitted('legacy_import') || Request::submitted('legacy_continue')) {
+            return $this->runImport();
+        }
+        if (Request::submitted('confirm_delete') && $this->checkToken()) {
+            $this->delete(Request::string('delete_kind'), Request::int('delete_id'));
+        }
+
+        if (($id = Request::queryInt('delete')) > 0 && ($album = Albums::find($id)) !== null) {
+            $count = count(Albums::pictures($id));
+            return $this->confirm('album', $id, 'Album löschen: ' . (string)$album->title,
+                $count > 0 ? 'Die ' . $count . ' Bilder darin werden ebenfalls gelöscht.' : '');
+        }
+
+        if (Request::string('new') !== '') {
+            return $this->albumForm(null);
+        }
+        if (($id = Request::queryInt('edit')) > 0 && ($album = Albums::find($id)) !== null) {
+            return $this->albumPage($album);
+        }
+
+        return match (Request::string('tab')) {
+            'access' => $this->accessPage(),
+            'import' => $this->importPage(),
+            default => $this->albumsOverview(),
+        };
+    }
+
+    // -----------------------------------------------------------------
+    // Albums
+    // -----------------------------------------------------------------
+
+    /** @return object|null The entered values if nothing was saved */
+    private function saveAlbum(): ?object
+    {
+        if (!$this->checkToken()) {
+            return null;
+        }
+
+        $id = Request::int('id');
+        $date = Request::string('date');
+        $data = [
+            'title' => Request::string('title'),
+            'date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : '',
+            'description' => Request::text('description'),
+            'intern' => Request::checkbox('intern'),
+        ];
+        $entered = (object)($data + ['id' => $id]);
+
+        if ($data['title'] === '') {
+            Errors::add('title', 'Bitte geben Sie einen Titel an.');
+        }
+        if ($date !== '' && $data['date'] === '') {
+            Errors::add('date', 'Das Datum ist ungültig.');
+        }
+        if (Errors::has()) {
+            return $entered;
+        }
+
+        $saved = Albums::save($id, $data);
+        if ($saved === 0) {
+            Flash::error('Das Album konnte nicht gespeichert werden.');
+            return $entered;
+        }
+
+        Flash::success($id > 0 ? 'Album gespeichert.' : 'Album angelegt. Jetzt Bilder hinzufügen.');
+        $this->redirect(['edit' => $saved]);
+    }
+
+    private function albumFields(?object $album): string
+    {
+        $value = static fn(string $key): string => $album !== null ? (string)($album->$key ?? '') : '';
+
+        return Form::field('Titel', Html::input('title', $value('title'), ['id' => 'title', 'maxlength' => 120]), ['name' => 'title', 'required' => true])
+            . Form::field('Datum', Html::input('date', $value('date'), ['id' => 'date', 'type' => 'date']), [
+                'name' => 'date',
+                'hint' => 'Ordnet das Album dem Jahr zu; neueste stehen oben.',
+            ])
+            . Form::field('Beschreibung', Html::textarea('description', $value('description'), 3, 60, ['id' => 'description']), ['name' => 'description'])
+            . Form::check(
+                Html::checkbox('intern', $album !== null && (int)$album->intern === 1),
+                'Intern: nur mit Zugangscode sichtbar',
+                ['hint' => 'Ohne Code erscheint das Album nirgends auf der Website.']
+            );
+    }
+
+    private function albumForm(?object $album): string
+    {
+        $isEdit = $album !== null && (int)$album->id > 0;
+
+        return Components::pageHeader($isEdit ? 'Album bearbeiten' : 'Neues Album')
+            . Html::formOpen($this->action())
+            . Html::hidden('id', $isEdit ? (int)$album->id : 0)
+            . Form::card(Form::section('', $this->albumFields($album)), Form::actions('album', $isEdit ? 'Speichern' : 'Anlegen', $this->url()))
+            . Html::formClose();
+    }
+
+    /** One album: its details, the upload and the pictures. */
+    private function albumPage(object $album): string
+    {
+        $id = (int)$album->id;
+        $pictures = Albums::pictures($id);
+        $bytes = 0;
+        foreach ($pictures as $picture) {
+            $bytes += (int)$picture->bytes + (int)$picture->thumb_bytes;
+        }
+
+        $html = Components::pageHeader(
+            (string)$album->title,
+            'Auf der Website: #galerie_' . (string)$album->slug . '# bettet nur dieses Album ein. '
+            . count($pictures) . ' Bilder, ' . self::size($bytes) . '.',
+            Components::secondary('Alle Alben', $this->url(), 'chevron-left')
+        )
+            . $this->assets()
+            . Html::formOpen($this->action())
+            . Html::hidden('id', $id)
+            . Form::card(Form::section('Angaben', $this->albumFields($album)), Form::actions('album', 'Speichern', ''))
+            . Html::formClose();
+
+        // Upload: galerie-admin.js shrinks each picture in the browser and
+        // sends it alone, so twenty phone photos never hit post_max_size
+        $html .= '<div class="form-card"><div class="form-section"><h3 class="form-section-title">Bilder hinzufügen</h3>'
+            . '<div class="galerie-upload" data-galerie-upload'
+            . ' data-url="' . Html::e(Registry::adminEndpointUrl('galerie', 'upload')) . '"'
+            . ' data-album="' . $id . '" data-token="' . Html::e(Csrf::token()) . '"'
+            . ' data-max-bytes="' . Albums::MAX_BYTES . '" data-max-pixels="' . Albums::MAX_PIXELS . '">'
+            . '<label class="galerie-drop"><input type="file" accept="image/*" multiple>'
+            . '<span>Bilder wählen oder hierher ziehen</span>'
+            . '<small>Jedes Bild wird auf höchstens 75 KB und 3 Megapixel verkleinert.</small></label>'
+            . '<ol class="galerie-progress" aria-live="polite"></ol>'
+            . '</div></div></div>';
+
+        if ($pictures === []) {
+            return $html . Components::emptyState('Noch keine Bilder', 'Wählen Sie oben Bilder aus; sie erscheinen danach hier.');
+        }
+
+        $cover = (int)$album->cover > 0 ? (int)$album->cover : (int)$pictures[0]->id;
+        $grid = '';
+        foreach ($pictures as $index => $picture) {
+            $pid = (int)$picture->id;
+            $grid .= '<figure class="galerie-admin-item">'
+                . '<a href="' . Html::e(View::imageUrl($picture, false)) . '" target="_blank" rel="noopener" style="background-color:' . Html::e((string)$picture->color) . '">'
+                . '<img src="' . Html::e(View::imageUrl($picture, true)) . '" alt="" loading="lazy" width="' . (int)$picture->thumb_width . '" height="' . (int)$picture->thumb_height . '"></a>'
+                . '<figcaption>'
+                . '<input type="text" name="caption[' . $pid . ']" value="' . Html::e((string)$picture->caption) . '" placeholder="Bildunterschrift" maxlength="300" aria-label="Bildunterschrift">'
+                . '<span class="galerie-admin-row">'
+                . '<label title="Titelbild des Albums"><input type="radio" name="cover" value="' . $pid . '"' . ($pid === $cover ? ' checked' : '') . '> Titelbild</label>'
+                . '<label><input type="checkbox" name="select[]" value="' . $pid . '"> Markieren</label>'
+                . '</span><span class="galerie-admin-row">'
+                . '<button type="submit" name="move" value="' . $pid . ':-1" class="btn btn-secondary btn-sm"' . ($index === 0 ? ' disabled' : '') . ' title="Nach vorn">&#8249;</button>'
+                . '<small>' . (int)$picture->width . '×' . (int)$picture->height . ', ' . self::size((int)$picture->bytes) . '</small>'
+                . '<button type="submit" name="move" value="' . $pid . ':1" class="btn btn-secondary btn-sm"' . ($index === count($pictures) - 1 ? ' disabled' : '') . ' title="Nach hinten">&#8250;</button>'
+                . '</span></figcaption></figure>';
+        }
+
+        return $html
+            . Html::formOpen($this->action())
+            . Html::hidden('album_id', $id)
+            . '<div class="form-card"><div class="form-section"><h3 class="form-section-title">Bilder</h3>'
+            . '<div class="galerie-admin-grid">' . $grid . '</div></div>'
+            . '<div class="form-actions"><input type="submit" name="pictures" value="Speichern">'
+            . '<span class="form-actions-end"><input type="submit" name="pictures_delete" class="danger" value="Markierte löschen"></span></div></div>'
+            . Html::formClose();
+    }
+
+    /** Captions, cover and order of an album's pictures. */
+    private function savePictures(): never
+    {
+        $album = Albums::find(Request::int('album_id'));
+        if ($album === null || !$this->checkToken()) {
+            $this->redirect();
+        }
+        $id = (int)$album->id;
+        $pictures = [];
+        foreach (Albums::pictures($id) as $picture) {
+            $pictures[(int)$picture->id] = $picture;
+        }
+
+        $captions = $_POST['caption'] ?? [];
+        if (is_array($captions)) {
+            foreach ($captions as $pid => $caption) {
+                $pid = (int)$pid;
+                if (isset($pictures[$pid]) && is_string($caption) && trim($caption) !== (string)$pictures[$pid]->caption) {
+                    Db::update(Albums::PICTURE, $pid, ['caption' => mb_substr(trim($caption), 0, 300)]);
+                }
+            }
+        }
+
+        $cover = Request::int('cover');
+        if (isset($pictures[$cover])) {
+            Db::update(Albums::ALBUM, $id, ['cover' => $cover]);
+        }
+
+        if (preg_match('/^(\d+):(-1|1)$/', Request::string('move'), $m) === 1 && isset($pictures[(int)$m[1]])) {
+            Albums::move($pictures[(int)$m[1]], (int)$m[2]);
+        } else {
+            Flash::success('Bilder gespeichert.');
+        }
+        $this->redirect(['edit' => $id]);
+    }
+
+    /** Asks before deleting the marked pictures. */
+    private function confirmPictures(): ?string
+    {
+        $album = Albums::find(Request::int('album_id'));
+        if ($album === null || !$this->checkToken()) {
+            return null;
+        }
+        $ids = array_values(array_filter(Request::intList('select'), static fn(int $pid): bool => ($p = Albums::picture($pid)) !== null && (int)$p->album === (int)$album->id));
+        if ($ids === []) {
+            Flash::error('Bitte markieren Sie zuerst die Bilder, die gelöscht werden sollen.');
+            $this->redirect(['edit' => (int)$album->id]);
+        }
+
+        return Components::pageHeader('Löschen bestätigen')
+            . Html::formOpen($this->action())
+            . Html::hidden('delete_kind', 'pictures')
+            . Html::hidden('delete_id', (int)$album->id)
+            . implode('', array_map(static fn(int $pid): string => Html::hidden('delete_pictures[]', $pid), $ids))
+            . '<div class="form-card"><div class="form-section"><p>'
+            . Html::e(count($ids) === 1 ? '1 Bild aus „' . $album->title . '“ löschen?' : count($ids) . ' Bilder aus „' . $album->title . '“ löschen?')
+            . '</p></div><div class="form-actions">'
+            . '<input type="submit" name="confirm_delete" class="danger" value="Löschen">'
+            . Html::button('Abbrechen', $this->url(['edit' => (int)$album->id]), 'btn btn-secondary')
+            . '</div></div>'
+            . Html::formClose();
+    }
+
+    private function albumsOverview(): string
+    {
+        $years = [];
+        $all = Albums::all(true);
+        foreach ($all as $album) {
+            $year = substr((string)$album->date, 0, 4);
+            if ($year !== '') {
+                $years[$year] = $year;
+            }
+        }
+        $year = Request::string('jahr');
+        $search = mb_strtolower(Request::string('q'));
+
+        $rows = [];
+        foreach ($all as $album) {
+            if (($year !== '' && !str_starts_with((string)$album->date, $year))
+                || ($search !== '' && !str_contains(mb_strtolower((string)$album->title), $search))) {
+                continue;
+            }
+            $cover = $album->cover_picture;
+            $rows[] = [
+                $cover === null ? '' : '<img class="galerie-admin-thumb" src="' . Html::e(View::imageUrl($cover, true)) . '" alt="" width="48" height="36" loading="lazy">',
+                '<a href="' . Html::e($this->url(['edit' => (int)$album->id])) . '">' . Html::e((string)$album->title) . '</a>',
+                Html::e(Albums::germanDate((string)$album->date)),
+                (int)$album->intern === 1 ? Components::chip('Intern', 'warn') : Components::chip('Öffentlich', 'success'),
+                (string)(int)$album->pictures,
+                self::size((int)$album->size),
+                Components::actions(
+                    Components::action('edit', $this->url(['edit' => (int)$album->id]), 'Bearbeiten'),
+                    Components::action('trash', $this->url(['delete' => (int)$album->id]), 'Löschen', 'danger')
+                ),
+            ];
+        }
+
+        $total = Albums::totalBytes();
+        $quota = Albums::quotaMb() * 1024 * 1024;
+        $usage = '<div class="notice' . ($total > $quota ? ' notice-warn' : '') . '">Speicher: ' . self::size($total)
+            . ' von ' . self::size($quota) . ' (Warnschwelle, unter „Zugang“ einstellbar)'
+            . ($total > $quota ? ' - die Warnschwelle ist überschritten.' : '') . '</div>';
+
+        $filter = '<form class="galerie-admin-filter" method="get" action="' . Html::e($this->url()) . '">'
+            . Html::input('q', Request::string('q'), ['type' => 'search', 'placeholder' => 'Album suchen', 'aria-label' => 'Album suchen'])
+            . Html::select('jahr', ['' => 'Alle Jahre'] + $years, $year, ['aria-label' => 'Jahr'])
+            . '<button type="submit" class="btn btn-secondary">Filtern</button></form>';
+
+        return Components::pageHeader(
+            'Galerie',
+            'Auf der Website: #galerie# zeigt alle Alben nach Jahren, #galerie_<kennung># ein einzelnes Album.',
+            Components::primary('Neues Album', $this->url(['new' => 'yes']))
+        )
+            . $this->assets()
+            . $this->tabs('albums')
+            . $usage
+            . $filter
+            . Components::table(
+                [
+                    ['label' => 'Bild'],
+                    ['label' => 'Titel', 'class' => 'cell-title'],
+                    ['label' => 'Datum'],
+                    ['label' => 'Sichtbar'],
+                    ['label' => 'Bilder'],
+                    ['label' => 'Speicher'],
+                    ['label' => 'Aktionen', 'class' => 'cell-actions'],
+                ],
+                $rows,
+                $this->action(),
+                null,
+                $all === [] ? 'Es gibt noch keine Alben.' : 'Kein Album passt zum Filter.'
+            );
+    }
+
+    // -----------------------------------------------------------------
+    // Access code
+    // -----------------------------------------------------------------
+
+    private function saveCode(): never
+    {
+        if (!$this->checkToken()) {
+            $this->redirect(['tab' => 'access']);
+        }
+
+        $mode = Request::string('access_code');
+        if ($mode === 'remove') {
+            Access::setCode('');
+            Flash::success('Zugangscode entfernt. Interne Alben sieht jetzt nur noch, wer im Backend angemeldet ist.');
+            $this->redirect(['tab' => 'access']);
+        }
+
+        $code = $mode === 'generate' ? Access::generate() : Access::normalize(Request::string('code'));
+        if (preg_match('/^[a-z0-9-]{6,40}$/', $code) !== 1) {
+            Flash::error('Der Code braucht 6 bis 40 Zeichen: Buchstaben a-z, Ziffern, Bindestrich.');
+            $this->redirect(['tab' => 'access']);
+        }
+
+        Access::setCode($code);
+        Flash::success('Neuer Zugangscode gesetzt. Bisherige Zugänge gelten nicht mehr.');
+        $this->redirect(['tab' => 'access']);
+    }
+
+    private function saveSettings(): never
+    {
+        if ($this->checkToken()) {
+            Albums::setSetting('page', (string)max(0, Request::int('page')));
+            Albums::setSetting('quota_mb', (string)max(0, Request::int('quota_mb')));
+            Flash::success('Einstellungen gespeichert.');
+        }
+        $this->redirect(['tab' => 'access']);
+    }
+
+    private function accessPage(): string
+    {
+        $code = Access::code();
+        $html = Components::pageHeader('Galerie', 'Ein gemeinsamer Code öffnet alle internen Alben, auch als QR-Link. Ein neuer Code beendet alle bisherigen Zugänge.')
+            . $this->assets()
+            . $this->tabs('access');
+
+        if ($code !== '') {
+            $link = Access::link($code);
+            $html .= '<div class="form-card galerie-access-card"><div class="form-section">'
+                . '<h3 class="form-section-title">Aktueller Zugang</h3>'
+                . '<p>Code: <strong class="galerie-code">' . Html::e($code) . '</strong></p>'
+                . '<p>Link: <a href="' . Html::e($link) . '" target="_blank" rel="noopener">' . Html::e($link) . '</a></p>'
+                . '<div class="galerie-qr" data-galerie-qr="' . Html::e($link) . '" role="img" aria-label="QR-Code des Links"></div>'
+                . '<p class="field-hint">Wer den QR-Code scannt oder den Link öffnet, sieht die internen Alben auf diesem Gerät ein Jahr lang. '
+                . 'Ohne den Code bleiben sie unsichtbar; ein Feld „Zugangscode eingeben“ unter der Galerie hilft Mitgliedern ohne QR-Code.</p>'
+                . '</div><div class="form-actions"><button type="button" class="btn btn-secondary" data-galerie-print>Drucken</button></div></div>';
+        } else {
+            $html .= '<div class="notice">Es ist kein Zugangscode gesetzt. Interne Alben sehen nur Benutzer, die im Backend angemeldet sind.</div>';
+        }
+
+        $html .= Html::formOpen($this->action(), ['tab' => 'access'])
+            . Form::card(
+                Form::section($code === '' ? 'Code festlegen' : 'Code ändern',
+                    Form::field('Eigener Code', Html::input('code', '', ['id' => 'code', 'maxlength' => 40, 'autocomplete' => 'off']), [
+                        'name' => 'code',
+                        'hint' => '6 bis 40 Zeichen: Buchstaben, Ziffern, Bindestrich. Groß- und Kleinschreibung zählt nicht.',
+                    ])),
+                '<div class="form-actions">'
+                . '<button type="submit" name="access_code" value="own">Diesen Code setzen</button>'
+                . '<button type="submit" name="access_code" value="generate" class="btn btn-secondary">Zufälligen Code erzeugen</button>'
+                . ($code === '' ? '' : '<span class="form-actions-end"><button type="submit" name="access_code" value="remove" class="danger">Code entfernen</button></span>')
+                . '</div>'
+            )
+            . Html::formClose();
+
+        $pages = ['0' => '– automatisch: Inhalt mit #galerie# –'];
+        foreach (Db::select('SELECT id, name FROM ' . Db::table('item') . " WHERE content LIKE '%#galerie%' ORDER BY name") as $item) {
+            $pages[(string)(int)$item->id] = (string)$item->name . ' (Nr. ' . (int)$item->id . ')';
+        }
+
+        return $html
+            . Html::formOpen($this->action(), ['tab' => 'access'])
+            . Form::card(
+                Form::section('Einstellungen',
+                    Form::field('Seite der Galerie', Html::select('page', $pages, Albums::setting('page') === '' ? '0' : Albums::setting('page'), ['id' => 'page']), [
+                        'name' => 'page',
+                        'hint' => 'Dorthin führt der QR-Link nach dem Freischalten.',
+                    ])
+                    . Form::field('Warnschwelle Speicher (MB)', Html::input('quota_mb', Albums::quotaMb(), ['id' => 'quota_mb', 'type' => 'number', 'min' => 1]), [
+                        'name' => 'quota_mb',
+                        'hint' => 'Darüber erscheint in der Albenliste ein Hinweis. Hochladen bleibt möglich.',
+                    ])),
+                Form::actions('access_settings', 'Speichern', '')
+            )
+            . Html::formClose();
+    }
+
+    // -----------------------------------------------------------------
+    // Import of the former gallery
+    // -----------------------------------------------------------------
+
+    private function importPage(): string
+    {
+        $path = Request::string('pfad', LegacyImport::DEFAULT_PATH);
+        $html = Components::pageHeader('Galerie', 'Übernimmt die Alben der bisherigen Galerie (bilder/index.php). Jedes Bild wird dabei auf höchstens 75 KB verkleinert; die Originale bleiben unverändert liegen.')
+            . $this->assets()
+            . $this->tabs('import')
+            . '<form class="galerie-admin-filter" method="get" action="' . Html::e($this->url()) . '">'
+            . Html::hidden('tab', 'import')
+            . Html::input('pfad', $path, ['aria-label' => 'Ordner der bisherigen Galerie'])
+            . '<button type="submit" class="btn btn-secondary">Ordner lesen</button></form>';
+
+        $base = LegacyImport::resolve($path);
+        if ($base === null) {
+            return $html . Components::emptyState('Ordner nicht gefunden', 'Der Pfad muss ein Ordner unterhalb des Webroots sein, etwa bilder/galleries.');
+        }
+        $galleries = LegacyImport::scan($base);
+        if ($galleries === []) {
+            return $html . Components::emptyState('Keine Alben gefunden', 'In diesem Ordner liegen keine Unterordner mit Bildern.');
+        }
+
+        $albums = LegacyImport::albums();
+        $rows = [];
+        $total = 0;
+        $open = 0;
+        foreach ($galleries as $index => $gallery) {
+            $done = isset($albums[$gallery['key']]) ? count(LegacyImport::importedFiles($albums[$gallery['key']])) : 0;
+            $count = count($gallery['files']);
+            $complete = $done >= $count;
+            $total += $count;
+            $open += $complete ? 0 : $count - $done;
+            $rows[] = [
+                '<input type="checkbox" name="import[' . $index . ']" value="' . Html::e($gallery['key']) . '"' . ($complete ? '' : ' checked') . ' aria-label="Übernehmen">',
+                '<input type="checkbox" name="intern[' . $index . ']" value="1"' . ($gallery['intern'] ? ' checked' : '') . ' aria-label="Intern"'
+                . (isset($albums[$gallery['key']]) ? ' disabled title="Album existiert schon; intern/öffentlich dort ändern"' : '') . '>',
+                Html::e($gallery['title']) . '<br><small>' . Html::e($gallery['key']) . '</small>',
+                Html::e(Albums::germanDate($gallery['date'])),
+                (string)$count,
+                $done === 0 ? '' : ($complete ? Components::chip('Fertig', 'success') : $done . ' von ' . $count),
+            ];
+        }
+
+        return $html
+            . '<div class="notice">' . count($galleries) . ' Alben mit ' . $total . ' Bildern gefunden, ' . $open . ' Bilder sind noch nicht übernommen. '
+            . 'Ein zweiter Lauf setzt fort und legt nichts doppelt an. Vorgeschlagen als intern: Ordner mit „Trauer“ im Namen.</div>'
+            . Html::formOpen($this->action(), ['tab' => 'import'])
+            . Html::hidden('pfad', $path)
+            . Components::table(
+                [
+                    ['label' => 'Übernehmen'],
+                    ['label' => 'Intern'],
+                    ['label' => 'Album', 'class' => 'cell-title'],
+                    ['label' => 'Datum'],
+                    ['label' => 'Bilder'],
+                    ['label' => 'Stand'],
+                ],
+                $rows,
+                $this->action()
+            )
+            . '<div class="form-actions"><input type="submit" name="legacy_import" value="Markierte übernehmen"' . ($open === 0 ? ' disabled' : '') . '></div>'
+            . Html::formClose();
+    }
+
+    /**
+     * Imports in steps of about 15 seconds; the progress page continues by
+     * itself until everything is done.
+     */
+    private function runImport(): string
+    {
+        if (!$this->checkToken()) {
+            $this->redirect(['tab' => 'import']);
+        }
+
+        if (Request::submitted('legacy_import')) {
+            $base = LegacyImport::resolve(Request::string('pfad'));
+            $keys = $_POST['import'] ?? [];
+            $intern = $_POST['intern'] ?? [];
+            $selected = [];
+            if (is_array($keys)) {
+                foreach ($keys as $index => $key) {
+                    if (is_string($key)) {
+                        $selected[$key] = is_array($intern) && isset($intern[$index]);
+                    }
+                }
+            }
+            if ($base === null || $selected === []) {
+                Flash::error('Bitte mindestens ein Album markieren.');
+                $this->redirect(['tab' => 'import']);
+            }
+            $_SESSION[self::IMPORT_SESSION] = ['base' => $base, 'selected' => $selected, 'pictures' => 0, 'albums' => 0, 'errors' => []];
+        }
+
+        $state = $_SESSION[self::IMPORT_SESSION] ?? null;
+        if (!is_array($state) || !is_string($state['base'] ?? null) || !is_array($state['selected'] ?? null)) {
+            $this->redirect(['tab' => 'import']);
+        }
+
+        /** @var array<string, bool> $selected */
+        $selected = $state['selected'];
+        $result = LegacyImport::run($state['base'], $selected);
+        $state['pictures'] = (int)$state['pictures'] + $result['pictures'];
+        $state['albums'] = (int)$state['albums'] + $result['albums'];
+        $state['errors'] = array_slice(array_merge((array)$state['errors'], $result['errors']), -50);
+        $_SESSION[self::IMPORT_SESSION] = $state;
+
+        if ($result['done']) {
+            unset($_SESSION[self::IMPORT_SESSION]);
+            $errors = (array)$state['errors'];
+            Flash::success($state['albums'] . ' Alben angelegt, ' . $state['pictures'] . ' Bilder übernommen.'
+                . ($errors === [] ? '' : ' ' . count($errors) . ' Bilder ließen sich nicht lesen: ' . implode('; ', array_map('strval', array_slice($errors, 0, 5)))));
+            $this->redirect(['tab' => 'import', 'pfad' => Request::string('pfad', LegacyImport::DEFAULT_PATH)]);
+        }
+
+        return Components::pageHeader('Altbestand wird übernommen')
+            . Html::formOpen($this->action(), ['tab' => 'import'])
+            . Html::hidden('pfad', Request::string('pfad'))
+            . '<div class="form-card"><div class="form-section">'
+            . '<p>Bisher ' . (int)$state['albums'] . ' Alben angelegt und ' . (int)$state['pictures'] . ' Bilder übernommen; noch etwa '
+            . $result['remaining'] . ' Bilder. Die Seite setzt von selbst fort; das Fenster bitte offen lassen.</p>'
+            . '</div><div class="form-actions"><input type="submit" name="legacy_continue" value="Weiter" data-galerie-autosubmit>'
+            . Html::button('Anhalten', $this->url(['tab' => 'import']), 'btn btn-secondary') . '</div></div>'
+            . Html::formClose()
+            . '<script>setTimeout(function () { var b = document.querySelector("[data-galerie-autosubmit]"); if (b) { b.click(); } }, 500);</script>';
+    }
+
+    // -----------------------------------------------------------------
+    // Shared
+    // -----------------------------------------------------------------
+
+    private function delete(string $kind, int $id): never
+    {
+        if ($kind === 'album' && Albums::find($id) !== null) {
+            Albums::delete($id);
+            Flash::success('Album gelöscht.');
+            $this->redirect();
+        }
+
+        if ($kind === 'pictures' && Albums::find($id) !== null) {
+            $count = 0;
+            foreach (Request::intList('delete_pictures') as $pid) {
+                $picture = Albums::picture($pid);
+                if ($picture !== null && (int)$picture->album === $id) {
+                    Albums::deletePicture($picture);
+                    $count++;
+                }
+            }
+            Flash::success($count === 1 ? '1 Bild gelöscht.' : $count . ' Bilder gelöscht.');
+            $this->redirect(['edit' => $id]);
+        }
+        $this->redirect();
+    }
+
+    private function confirm(string $kind, int $id, string $question, string $hint = ''): string
+    {
+        return Components::pageHeader('Löschen bestätigen')
+            . Html::formOpen($this->action())
+            . Html::hidden('delete_kind', $kind)
+            . Html::hidden('delete_id', $id)
+            . '<div class="form-card"><div class="form-section"><p>' . Html::e($question) . '</p>'
+            . ($hint === '' ? '' : '<div class="notice notice-warn">' . Html::e($hint) . '</div>')
+            . '</div><div class="form-actions">'
+            . '<input type="submit" name="confirm_delete" class="danger" value="Löschen">'
+            . Html::button('Abbrechen', $this->url(), 'btn btn-secondary')
+            . '</div></div>'
+            . Html::formClose();
+    }
+
+    private function tabs(string $current): string
+    {
+        $html = '<nav class="tabs">';
+        foreach (self::TABS as $tab => $label) {
+            $html .= '<a class="tab' . ($tab === $current ? ' active' : '') . '" href="'
+                . Html::e($this->url($tab === 'albums' ? [] : ['tab' => $tab])) . '">' . Html::e($label) . '</a>';
+        }
+        return $html . '</nav>';
+    }
+
+    /** Stylesheet and scripts of the backend pages. */
+    private function assets(): string
+    {
+        $manifest = Registry::find('galerie');
+        if ($manifest === null) {
+            return '';
+        }
+        return '<link rel="stylesheet" href="' . Registry::assetUrl($manifest, 'galerie-admin.css') . '">'
+            . '<script defer src="' . Registry::assetUrl($manifest, 'qrcode.js') . '"></script>'
+            . '<script defer src="' . Registry::assetUrl($manifest, 'galerie-admin.js') . '"></script>';
+    }
+
+    public static function size(int $bytes): string
+    {
+        if ($bytes >= 1024 * 1024 * 1024) {
+            return number_format($bytes / 1024 / 1024 / 1024, 2, ',', '.') . ' GB';
+        }
+        if ($bytes >= 1024 * 1024) {
+            return number_format($bytes / 1024 / 1024, 1, ',', '.') . ' MB';
+        }
+        return number_format($bytes / 1024, 0, ',', '.') . ' KB';
+    }
+}

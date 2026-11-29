@@ -107,10 +107,9 @@ final class Kernel
         }
 
         // Endpoints of modules: JSON or files, no page frame
-        $app->map($methods, Routes::MODULE_ENDPOINT_PATH, static function (ServerRequestInterface $request, ResponseInterface $response, array $args) {
+        $app->map($methods, Routes::MODULE_ENDPOINT_PATH, static function (ServerRequestInterface $request, ResponseInterface $response, array $args): never {
             Request::bind($request, '');
             self::moduleEndpoint((string)($args['modul'] ?? ''), (string)($args['endpoint'] ?? ''), $request->getMethod());
-            return $response;
         });
 
         // Module
@@ -162,21 +161,15 @@ final class Kernel
      * open the module's area, and on POST only with a valid CSRF token.
      * Every refusal is JSON, since a script asked.
      */
-    private static function moduleEndpoint(string $module, string $endpoint, string $method): void
+    private static function moduleEndpoint(string $module, string $endpoint, string $method): never
     {
-        $refuse = static function (string $message, int $status): void {
-            http_response_code($status);
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['error' => $message], JSON_UNESCAPED_UNICODE);
-        };
-
+        // Ends the script itself, like the other endpoints: Slim would
+        // otherwise send its own status line (200) over the endpoint's
         if (!Auth::isLoggedIn()) {
-            $refuse('Authentifizierung erforderlich', 401);
-            return;
+            self::refuse('Authentifizierung erforderlich', 401);
         }
         if ($method === 'POST' && !\Pms\Support\Csrf::check()) {
-            $refuse('Ungültiges Sicherheitstoken', 403);
-            return;
+            self::refuse('Ungültiges Sicherheitstoken', 403);
         }
 
         $manifest = \Pms\Module\Registry::find($module);
@@ -185,14 +178,22 @@ final class Kernel
             /** @var Controller $instance */
             $instance = new $controller();
             if ($instance->permissionError() !== null) {
-                $refuse('Keine Berechtigung', 403);
-                return;
+                self::refuse('Keine Berechtigung', 403);
             }
         }
 
         if (!\Pms\Module\Registry::runEndpoint($module, $endpoint, true)) {
-            $refuse('Unbekannte Schnittstelle', 404);
+            self::refuse('Unbekannte Schnittstelle', 404);
         }
+        exit;
+    }
+
+    private static function refuse(string $message, int $status): never
+    {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['error' => $message], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     /**

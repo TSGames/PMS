@@ -131,6 +131,51 @@ Version 1.0 kannte nur die festen Gruppen Chorgemeinschaft und
 Bergfreunde. Beim Aktualisieren werden daraus die Gruppen `chor` und
 `bergfreunde`; die Termine behalten ihre Zuordnung.
 
+## Galerie
+
+Fotoalben, je Album **öffentlich** oder **intern**. Bilder werden beim
+Hochladen auf höchstens **75 KB** und **3 Megapixel** verkleinert
+(WebP), dazu ein Vorschaubild mit 250 Pixeln (Ziel 3 KB, höchstens 5 KB).
+Detailreiche Fotos werden dabei eher kleiner als 3 Megapixel, damit die
+Qualität nicht absackt. Die Dateien liegen außerhalb des Webroots unter
+`/var/db/files/<website>/galerie` (Datenbank-Volume) und kommen nur über
+`module.php?m=galerie&e=bild` zum Browser, der die Sichtbarkeit prüft.
+
+| Platzhalter | Zeigt |
+| --- | --- |
+| `#galerie#` | alle Alben nach Jahren, darüber die Jahre zum Springen; ein Tipp öffnet das Album auf derselben Seite (`?album=<kennung>`) |
+| `#galerie_<kennung>#` | ein einzelnes Album; die Kennung steht im Backend über dem Album |
+
+Auf der Website öffnet ein Bild eine Lightbox, die sich auf dem Handy wie
+eine Foto-App bedient: wischen zum Blättern, nach unten wischen zum
+Schließen, zwei Finger oder Doppeltipp zum Zoomen, die Zurück-Taste
+schließt sie. Am Rechner gehen Pfeiltasten und Esc. Leere Alben erscheinen
+nicht.
+
+**Hochladen:** Im Album Bilder wählen oder hineinziehen. Der Browser
+verkleinert jedes Bild selbst und schickt es einzeln; der Server codiert es
+noch einmal mit denselben Grenzen. HEIC-Bilder kann der Browser nicht
+lesen, sie werden mit einem Hinweis abgelehnt.
+
+**Interne Alben** erscheinen ohne Zugang nirgends, auch nicht in Anzahl
+oder Jahresliste; ihre Bildadressen liefern 404. Unter „Zugang“ wird ein
+gemeinsamer Code festgelegt (eigener oder zufälliger). Daneben stehen der
+Link und ein QR-Code zum Drucken: Wer ihn öffnet, sieht die internen Alben
+auf diesem Gerät ein Jahr lang, die Adresse enthält danach keinen Code
+mehr. Unter der Galerie gibt es zusätzlich ein Feld „Zugangscode
+eingeben“. Ein neuer Code beendet alle bisherigen Zugänge. Nach zehn
+falschen Codes in einer Stunde wird die Adresse eine Stunde gesperrt.
+Angemeldete Backend-Benutzer sehen interne Alben immer.
+
+**Altbestand übernehmen** liest die bisherige Galerie (`bilder/index.php`)
+vom Server, Standard `bilder/galleries`: je Ordner ein Album, Unterordner
+werden eigene Alben. Aus `2013-11-02-Gero-70` wird „Gero 70“ vom
+02.11.2013; die Datei `info` liefert Beschreibung und Titelbild. Ordner
+mit „Trauer“ im Namen sind als intern vorgeschlagen. Die Übernahme läuft
+in Schritten von 15 Sekunden und setzt von selbst fort; ein zweiter Lauf
+setzt fort und legt nichts doppelt an. Die Originale bleiben liegen und
+können danach samt `bilder/index.php` gelöscht werden.
+
 ## Ein Modul schreiben oder ändern
 
 ```
@@ -149,6 +194,15 @@ modules/<kennung>/
   `'probenplan_' => [View::class, 'summary']` ruft für `#probenplan_chor#`
   `View::summary('chor')` auf. Gibt die Methode `null` zurück, bleibt der
   Platzhalter als Text stehen. Feste Platzhalter werden zuerst ersetzt.
+- Eigene Adressen ohne Seitenrahmen (ein Bild, JSON) meldet `endpoints`
+  an: öffentlich unter `module.php?m=<kennung>&e=<name>`, der Endpunkt
+  prüft den Zugang selbst. `admin_endpoints` antworten unter
+  `/admin/modul/<kennung>/<name>` nur angemeldeten Benutzern mit Zugriff
+  auf den Bereich des Moduls, bei POST nur mit gültigem Token.
+- Dateien einer Website gehören nach `Registry::filesDirectory('<kennung>')`
+  (außerhalb des Webroots), nicht nach `images/`.
+- Hochgeladene Bilder laufen durch `Pms\Support\ImageShrink`: neu codiert,
+  unter einer Byte- und Pixelgrenze.
 - Nach jeder Änderung: `version` in `module.php` erhöhen,
   `php build/modules-index.php` ausführen und `modules/index.json`
   mitcommitten. Der Installer vergleicht jede Datei mit der Prüfsumme aus

@@ -61,6 +61,7 @@ module.exports = defineConfig({
     env: {
       PMS_MODULES_DIR: `${REPO_ROOT}/tests/.runtime/modules`,
       PMS_MODULES_SOURCE: `${REPO_ROOT}/modules`,
+      PMS_FILES_DIR: `${REPO_ROOT}/tests/.runtime/files`,
     },
     reuseExistingServer: true,
     timeout: 20000,

@@ -36,6 +36,21 @@ final class Registry
         return rtrim(is_string($configured) && $configured !== '' ? $configured : '/var/db/modules', '/');
     }
 
+    /**
+     * Where a module keeps files of this website (uploaded pictures and the
+     * like): outside the webroot, on the database volume, one directory per
+     * site database and table prefix. Not created here.
+     */
+    public static function filesDirectory(string $module): string
+    {
+        global $db_databasename, $pms_db_prefix;
+        $configured = getenv('PMS_FILES_DIR');
+        $base = rtrim(is_string($configured) && $configured !== '' ? $configured : '/var/db/files', '/');
+        $site = preg_replace('/[^A-Za-z0-9_-]/', '_', ((string)$db_databasename !== '' ? (string)$db_databasename : 'default') . (string)$pms_db_prefix);
+
+        return $base . '/' . $site . '/' . $module;
+    }
+
     /** Ids double as directory name, table name part and address part. */
     public static function validId(string $id): bool
     {
