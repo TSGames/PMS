@@ -144,3 +144,82 @@
 /* Tables and calendar need the full width of the content column; templates
    often cap text at a reading width. */
 .content_text:has(.mod-termine) { max-width: none; }
+
+/* ---------- Narrow screens -------------------------------------------- */
+
+/* Site templates often linearise tables inside content on phones (every
+   row and cell becomes a block) - meant for old layout tables, it breaks
+   the module's real tables. The module decides itself how they look. */
+.mod-termine table, .termine-kalender table { display: table !important; }
+.mod-termine thead, .termine-kalender thead { display: table-header-group !important; }
+.mod-termine tbody, .termine-kalender tbody { display: table-row-group !important; }
+.mod-termine tr, .termine-kalender tr { display: table-row !important; }
+.mod-termine th, .mod-termine td, .termine-kalender th, .termine-kalender td { display: table-cell !important; }
+
+/* The day number links to the month list, which only phones show */
+.termine-kalender a.termine-tag { color: inherit; text-decoration: none; pointer-events: none; }
+
+/* Cards: hidden on wide screens, where the table is shown */
+.termine-agenda { display: none; list-style: none; margin: 0; padding: 0; }
+.termine-monatsliste { display: none; }
+
+.termine-agenda li {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 10px 0;
+    border-bottom: 1px solid #e3e3e3;
+    scroll-margin-top: 70px;
+}
+.termine-agenda li:target { background: #fff8dc; }
+.agenda-datum {
+    flex: 0 0 56px;
+    padding: 4px 0;
+    border-radius: 6px;
+    background: #e8f4f8;
+    color: #1b4f72;
+    text-align: center;
+    line-height: 1.2;
+}
+.termin-veranstaltung .agenda-datum { background: #fdeef0; color: #922b21; }
+.agenda-wochentag { display: block; font-size: 0.75em; font-weight: 700; text-transform: uppercase; }
+.agenda-tag { display: block; font-weight: 700; }
+.agenda-text { min-width: 0; line-height: 1.35; }
+.agenda-titel { font-weight: 600; overflow-wrap: anywhere; }
+.agenda-zeit { font-weight: 700; margin-right: 2px; }
+.agenda-ort { font-size: 0.92em; }
+.agenda-gruppen { font-size: 0.82em; color: #666; }
+
+@media (max-width: 600px) {
+    .mod-termine .termine-tabelle { display: none; }
+    .termine-agenda { display: block; }
+
+    /* Calendar: a compact grid with a mark on days with entries; the
+       entries themselves follow below as a list */
+    /* Arrows only, so month and navigation fit on one line */
+    .termine-kalender-kopf { flex-wrap: nowrap; }
+    .termine-kalender-kopf a { padding: 4px 14px; font-size: 1.4em; line-height: 1; text-decoration: none; }
+    .termine-nav-text { display: none; }
+    /* Templates set content tables to width:auto on phones */
+    .termine-kalender table { width: 100% !important; table-layout: fixed; }
+    .termine-kalender td { height: 42px; padding: 2px; text-align: center; vertical-align: middle; }
+    .termine-kalender th { padding: 4px 0; }
+    .termine-kalender .termine-eintrag { display: none; }
+    .termine-kalender .termine-tag { display: block; margin: 0; font-size: 1.05em; }
+    .termine-kalender a.termine-tag { pointer-events: auto; }
+    .termine-hat-eintraege .termine-tag::after {
+        content: "";
+        display: block;
+        width: 6px;
+        height: 6px;
+        margin: 2px auto 0;
+        border-radius: 50%;
+        background: #c0392b;
+    }
+    .termine-monatsliste { display: block; margin-top: 12px; }
+}
+
+@media print {
+    .termine-agenda, .termine-monatsliste { display: none !important; }
+    .mod-termine .termine-tabelle { display: block !important; }
+}

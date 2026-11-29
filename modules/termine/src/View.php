@@ -199,9 +199,9 @@ final class View
         $anchor = 'termine-kalender' . ($slug === '' ? '' : '-' . $slug);
         $html = '<section class="termine-kalender" id="' . self::e($anchor) . '">'
             . '<div class="termine-kalender-kopf">'
-            . '<a href="' . self::monthUrl($first->modify('-1 month')->format('Y-m'), $anchor) . '">&lsaquo; Vorheriger Monat</a>'
+            . '<a href="' . self::monthUrl($first->modify('-1 month')->format('Y-m'), $anchor) . '" aria-label="Vorheriger Monat">&lsaquo;<span class="termine-nav-text"> Vorheriger Monat</span></a>'
             . '<strong>' . Events::MONTHS[(int)$first->format('n')] . ' ' . $first->format('Y') . '</strong>'
-            . '<a href="' . self::monthUrl($first->modify('+1 month')->format('Y-m'), $anchor) . '">Nächster Monat &rsaquo;</a>'
+            . '<a href="' . self::monthUrl($first->modify('+1 month')->format('Y-m'), $anchor) . '" aria-label="Nächster Monat"><span class="termine-nav-text">Nächster Monat </span>&rsaquo;</a>'
             . '</div><table><thead><tr>';
         foreach (['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] as $weekday) {
             $html .= '<th scope="col">' . $weekday . '</th>';
@@ -219,7 +219,13 @@ final class View
                 $html .= '</tr><tr>';
             }
             $date = sprintf('%s-%02d', $month, $day);
-            $html .= '<td' . ($date === $today ? ' class="termine-heute"' : '') . '><span class="termine-tag">' . $day . '</span>';
+            $classes = array_filter([$date === $today ? 'termine-heute' : '', isset($byDay[$day]) ? 'termine-hat-eintraege' : '']);
+            // On a phone the cell shows only the day and a mark; the number
+            // leads to the day's entries in the month list below the grid
+            $number = isset($byDay[$day])
+                ? '<a class="termine-tag" href="#' . self::e($anchor . '-' . $date) . '">' . $day . '</a>'
+                : '<span class="termine-tag">' . $day . '</span>';
+            $html .= '<td' . ($classes === [] ? '' : ' class="' . implode(' ', $classes) . '"') . '>' . $number;
             foreach ($byDay[$day] ?? [] as $event) {
                 $label = (string)$event->titel !== '' ? (string)$event->titel : Events::TYPES[(string)$event->typ] ?? '';
                 $time = Events::displayTime($event, $groupsOf[(int)$event->id] ?? [], $context);
@@ -240,7 +246,11 @@ final class View
         $trailing = (7 - ($offset + $days) % 7) % 7;
         $html .= str_repeat('<td class="termine-tag-leer"></td>', $trailing);
 
-        return $html . '</tr></tbody></table></section>';
+        $list = $monthEvents === []
+            ? '<p class="termine-leer">In diesem Monat sind keine Termine eingetragen.</p>'
+            : self::agenda($monthEvents, $groupsOf, Events::placeColors(), $groupId === 0, $context, $anchor);
+
+        return $html . '</tr></tbody></table><div class="termine-monatsliste">' . $list . '</div></section>';
     }
 
     /** @param list<object> $events */
@@ -267,7 +277,60 @@ final class View
                 . '</tr>';
         }
 
-        return $html . '</tbody></table></div>';
+        // The same entries as cards for narrow screens; termine.css shows
+        // one or the other. The table stays for wide screens and printing.
+        return $html . '</tbody></table></div>' . self::agenda($events, $groups, $colors, $withGroups, $context);
+    }
+
+    /**
+     * Entries as a list of cards: a date block on the left, time, title,
+     * place and groups on the right - readable on a phone, where a table of
+     * five or six columns is not.
+     *
+     * @param list<object>              $events
+     * @param array<int, list<object>>  $groups Groups per entry id
+     * @param array<string, string>     $colors Place colours
+     * @param string                    $dayAnchor Prefix for an id on the first entry of each day ('' for none)
+     */
+    private static function agenda(array $events, array $groups, array $colors, bool $withGroups, ?object $context, string $dayAnchor = ''): string
+    {
+        if ($events === []) {
+            return '';
+        }
+
+        $thisYear = substr(Events::today(), 0, 4);
+        $anchored = [];
+        $html = '<ul class="termine-agenda">';
+        foreach ($events as $event) {
+            $iso = (string)$event->datum;
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $iso, Events::timezone());
+            $long = Events::longDate($iso);
+            $weekday = $long === '' ? '' : mb_substr($long, 0, 2);
+            $day = $date === false ? $iso : $date->format(substr($iso, 0, 4) === $thisYear ? 'd.m.' : 'd.m.y');
+
+            $id = '';
+            if ($dayAnchor !== '' && !isset($anchored[$iso])) {
+                $anchored[$iso] = true;
+                $id = ' id="' . self::e($dayAnchor . '-' . $iso) . '"';
+            }
+
+            $time = Events::displayTime($event, $groups[(int)$event->id] ?? [], $context);
+            $type = Events::TYPES[(string)$event->typ] ?? '';
+            $title = (string)$event->titel;
+            $head = $title !== '' ? $title : $type;
+            $names = array_map(static fn(object $group): string => (string)$group->name, $groups[(int)$event->id] ?? []);
+
+            $html .= '<li class="termin-' . self::e((string)$event->typ) . '"' . $id . '>'
+                . '<div class="agenda-datum" aria-label="' . self::e($long) . '">'
+                . '<span class="agenda-wochentag">' . self::e($weekday) . '</span>'
+                . '<span class="agenda-tag">' . self::e($day) . '</span></div>'
+                . '<div class="agenda-text">'
+                . '<div class="agenda-titel">' . ($time === '' ? '' : '<span class="agenda-zeit">' . self::e($time) . '</span> ') . self::e($head) . '</div>'
+                . ((string)$event->ort === '' ? '' : '<div class="agenda-ort">' . self::place((string)$event->ort, $colors) . '</div>')
+                . ($withGroups && $names !== [] ? '<div class="agenda-gruppen">' . self::e(implode(', ', $names)) . '</div>' : '')
+                . '</div></li>';
+        }
+        return $html . '</ul>';
     }
 
     /**

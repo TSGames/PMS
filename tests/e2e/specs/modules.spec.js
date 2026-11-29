@@ -465,6 +465,40 @@ test('Termine: XLSX-Import weist ungültige Dateien ab', async ({ page }) => {
   await expect(page.locator('#xlsx_file')).toBeVisible();
 });
 
+test('Termine: auf dem Handy Karten statt Tabelle und ein kompakter Kalender', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  exec("INSERT INTO mod_termine_group (id, name, slug) VALUES (1, 'Chorgemeinschaft', 'chor')");
+  const tag = inDays(2);
+  exec(`INSERT INTO mod_termine_event (id, typ, datum, uhrzeit, ort, titel) VALUES
+    (1, 'probe', '${tag}', '20:00', 'Wernshausen', ''),
+    (2, 'veranstaltung', '${tag}', '16:00', '', 'Konzert in der Stadtkirche')`);
+  exec('INSERT INTO mod_termine_event_group (event, grp) VALUES (1, 1), (2, 1)');
+  exec("UPDATE item SET content = '#termine_chor##termine_kalender_chor#' WHERE id = 2");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`index.php?item=2&termine_monat=${tag.slice(0, 7)}`);
+  // Wie viele Templates: Tabellen im Inhalt werden auf dem Handy aufgelöst
+  await page.addStyleTag({ content: '@media (max-width:600px){ table tr, table td { display:block; width:auto; } table { width:auto; } }' });
+
+  const liste = page.locator('.mod-termine').first();
+  await expect(liste.locator('.termine-tabelle')).toBeHidden();
+  await expect(liste.locator('.termine-agenda li')).toHaveCount(2);
+  await expect(liste.locator('.termine-agenda li').first()).toContainText('16:00 Konzert in der Stadtkirche');
+
+  const kalender = page.locator('.termine-kalender');
+  // Das Raster bleibt ein Raster und nutzt die Breite
+  expect(await kalender.locator('tbody tr').first().evaluate((tr) => getComputedStyle(tr).display)).toBe('table-row');
+  expect((await kalender.locator('table').boundingBox()).width).toBeGreaterThan(300);
+  await expect(kalender.locator('.termine-eintrag').first()).toBeHidden();
+  await expect(kalender.locator('.termine-hat-eintraege')).toHaveCount(1);
+  await expect(kalender.locator('.termine-monatsliste li')).toHaveCount(2);
+
+  // Antippen des Tages springt zu seinen Terminen in der Monatsliste
+  await kalender.locator('a.termine-tag').click();
+  await expect(page).toHaveURL(new RegExp(`#termine-kalender-chor-${tag}$`));
+  await expect(kalender.locator('.termine-monatsliste li:target')).toContainText('Konzert');
+});
+
 test('Termine: duplizieren ohne Sicherheitstoken wird abgewiesen', async ({ page }) => {
   await enableModule(page, 'Termine');
   exec(`INSERT INTO mod_termine_event (typ, datum, uhrzeit, ort) VALUES ('probe', '${inDays(2)}', '20:00', 'Möckers')`);
