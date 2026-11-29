@@ -59,7 +59,11 @@ Proben ohne eigene Uhrzeit zeigen dann diese, auch in der Kurzfassung
 
 **Orte** unter „Orte“ erscheinen als Vorschlag im Formular; ein Ort mit
 Farbe erscheint auf der Website in dieser Farbe (etwa Wernshausen rot,
-Möckers blau).
+Möckers blau). Sobald Orte angelegt sind, schlägt das Formular nur noch
+diese vor. Darunter stehen alle benutzten Ortsangaben: „Uhrzeiten
+herauslösen“ macht aus „Schmalkalden, 19 Uhr!“ den Ort „Schmalkalden“ mit
+der Uhrzeit 19:00, „Ersetzen“ führt Schreibweisen zusammen, „Als Ort
+anlegen“ übernimmt eine Angabe in die gepflegten Orte.
 
 | Platzhalter | Zeigt |
 | --- | --- |

@@ -356,6 +356,35 @@ test('Termine: Standard-Uhrzeit der Gruppe und Kalendereinträge zum Antippen', 
   await expect(page.locator('.termine-eintrag[open]')).toHaveCount(0);
 });
 
+test('Termine: Ortsangaben aufräumen', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  exec(`INSERT INTO mod_termine_event (typ, datum, uhrzeit, ort) VALUES
+    ('probe', '${inDays(1)}', '', 'Mittelschmalkalden, 19:30 Uhr!!'),
+    ('probe', '${inDays(2)}', '', 'Schmalkalden 19 Uhr'),
+    ('probe', '${inDays(3)}', '20:00', 'Schmalkalden 19 Uhr'),
+    ('probe', '${inDays(4)}', '', 'Möckers - mit Mittelschmalkalden'),
+    ('probe', '${inDays(5)}', '', 'Möckers')`);
+
+  await page.goto('admin/modul/termine?tab=places');
+  await expect(page.locator('.module-section')).toContainText('2 Ortsangaben enthalten eine Uhrzeit');
+  await submit(page, 'input[name="places_split"]');
+  await expect(page.locator('body')).toContainText('2 Termine bereinigt. 1 Termine mit abweichender eigener Uhrzeit blieben unverändert.');
+  expect(sql("SELECT ort || '|' || uhrzeit FROM mod_termine_event WHERE datum = '" + inDays(1) + "'")).toBe('Mittelschmalkalden|19:30');
+  expect(sql("SELECT ort || '|' || uhrzeit FROM mod_termine_event WHERE datum = '" + inDays(3) + "'")).toBe('Schmalkalden 19 Uhr|20:00');
+
+  // Schreibweisen zusammenführen
+  await page.goto(`admin/modul/termine?tab=places&replace=${encodeURIComponent('Möckers - mit Mittelschmalkalden')}`);
+  await page.fill('#to', 'Möckers');
+  await submit(page, 'input[name="place_replace"]');
+  expect(sql("SELECT COUNT(*) FROM mod_termine_event WHERE ort = 'Möckers'")).toBe('2');
+
+  // Als Ort anlegen; danach schlägt das Formular nur noch angelegte Orte vor
+  await submit(page, page.locator('tr', { hasText: 'Mittelschmalkalden' }).locator('input[name="place_adopt"]'));
+  expect(sql("SELECT name FROM mod_termine_place")).toBe('Mittelschmalkalden');
+  await page.goto('admin/modul/termine?new=yes');
+  expect(await page.locator('#orte option').evaluateAll((o) => o.map((x) => x.value))).toEqual(['Mittelschmalkalden']);
+});
+
 test('Termine: duplizieren ohne Sicherheitstoken wird abgewiesen', async ({ page }) => {
   await enableModule(page, 'Termine');
   exec(`INSERT INTO mod_termine_event (typ, datum, uhrzeit, ort) VALUES ('probe', '${inDays(2)}', '20:00', 'Möckers')`);

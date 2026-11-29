@@ -148,6 +148,10 @@ final class LegacyImport
                 $entry['uhrzeit'] = sprintf('%02d:%02d', (int)$match[1], (int)($match[2] !== '' ? $match[2] : 0));
                 $entry['titel'] = trim($match[3]);
             }
+            // "Schmalkalden, 19 Uhr!" - the time goes to its own field
+            if ($rehearsals) {
+                [$entry['ort'], $entry['uhrzeit']] = Events::splitPlaceTime($entry['ort']);
+            }
             if ($entry['typ'] === 'veranstaltung' && $entry['titel'] === '') {
                 $entry['titel'] = 'Termin';
             }

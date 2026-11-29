@@ -76,12 +76,12 @@
 .termine-kalender td { position: relative; }
 .termine-eintrag { margin-top: 2px; padding: 2px 4px; border-radius: 3px; background: #e8f4f8; color: #1b4f72; }
 .termine-eintrag.termin-veranstaltung { background: #fdeef0; color: #922b21; }
-/* Up to two lines in the cell; the whole text is one tap away */
+/* Up to three lines in the cell; the whole text is one tap away */
 .termine-eintrag summary {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     overflow: hidden;
     /* No padding here: it would sit inside the clipped box and show a strip of a third line */
     line-height: 1.25;

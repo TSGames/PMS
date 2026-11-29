@@ -53,6 +53,18 @@ final class Backend extends Controller
         if (Request::submitted('legacy_import')) {
             $this->runImport();
         }
+        if (Request::submitted('places_split')) {
+            $this->splitPlaceTimes();
+        }
+        if (Request::submitted('place_replace')) {
+            $entered = $this->replacePlace();
+            if ($entered !== null) {
+                return $this->replaceForm($entered);
+            }
+        }
+        if (Request::submitted('place_adopt')) {
+            $this->adoptPlace();
+        }
         if (Request::submitted('confirm_delete') && $this->checkToken()) {
             $this->delete(Request::string('delete_kind'), Request::int('delete_id'));
         }
@@ -80,6 +92,9 @@ final class Backend extends Controller
         }
         if (Request::queryInt('edit_group') > 0 || Request::string('new_group') !== '') {
             return $this->groupForm(Events::group(Request::queryInt('edit_group')));
+        }
+        if (Request::string('replace') !== '') {
+            return $this->replaceForm(Request::string('replace'));
         }
         if (Request::queryInt('edit_place') > 0 || Request::string('new_place') !== '') {
             return $this->placeForm($this->findPlace(Request::queryInt('edit_place')));
@@ -547,7 +562,7 @@ final class Backend extends Controller
 
         return Components::pageHeader(
             'Termine',
-            'Orte für die Auswahl im Formular. Ein Ort mit Farbe erscheint auf der Website in dieser Farbe.',
+            'Orte für die Auswahl im Formular. Ein Ort mit Farbe erscheint auf der Website in dieser Farbe. Sobald Orte angelegt sind, schlägt das Formular nur noch diese vor.',
             Components::primary('Neuer Ort', $this->url(['new_place' => 'yes']))
         )
             . $this->tabs('places')
@@ -560,8 +575,155 @@ final class Backend extends Controller
                 $rows,
                 $this->action(),
                 null,
-                'Noch keine Orte angelegt. Frei eingetragene Orte schlägt das Formular trotzdem vor.'
-            );
+                'Noch keine Orte angelegt. Bis dahin schlägt das Formular alle bisher benutzten Ortsangaben vor.'
+            )
+            . $this->usedPlacesSection();
+    }
+
+    /**
+     * Every place text in use, with tools to tidy them up: split a time
+     * written into the place, merge spellings, adopt one as a maintained place.
+     */
+    private function usedPlacesSection(): string
+    {
+        $maintained = array_flip(array_map(static fn(object $p): string => (string)$p->name, Events::placeList()));
+        $withTime = 0;
+        $rows = [];
+        foreach (Events::usedPlaces() as $used) {
+            $place = (string)$used->ort;
+            [, $time] = Events::splitPlaceTime($place);
+            $withTime += $time === '' ? 0 : 1;
+
+            $actions = Html::button('Ersetzen …', $this->url(['tab' => 'places', 'replace' => $place]), 'btn btn-secondary');
+            if (!isset($maintained[$place])) {
+                $actions .= Html::formOpen($this->action())
+                    . Html::hidden('name', $place)
+                    . '<input type="submit" class="btn-secondary" name="place_adopt" value="Als Ort anlegen">'
+                    . Html::formClose();
+            }
+
+            $rows[] = [
+                Html::e($place) . (isset($maintained[$place]) ? ' ' . Components::chip('angelegt', 'ok') : ''),
+                (string)(int)$used->n,
+                $time === '' ? '' : Components::chip('enthält ' . $time . ' Uhr', 'warn'),
+                '<span class="module-actions">' . $actions . '</span>',
+            ];
+        }
+
+        $split = $withTime === 0 ? '' : Html::formOpen($this->action())
+            . '<div class="notice notice-warn">' . $withTime . ' Ortsangaben enthalten eine Uhrzeit, etwa „Schmalkalden, 19 Uhr!“. '
+            . '<input type="submit" class="btn-secondary" name="places_split" value="Uhrzeiten herauslösen"> '
+            . 'Der Ort verliert die Uhrzeit, der Termin bekommt sie - nur wo er keine andere eigene Uhrzeit hat.</div>'
+            . Html::formClose();
+
+        return '<div class="module-section"><h3>Benutzte Ortsangaben</h3>'
+            . '<p class="field-hint">So stehen die Orte in den Terminen. Gleiche Orte in verschiedener Schreibweise lassen sich mit „Ersetzen“ zusammenführen.</p>'
+            . $split
+            . Components::table(
+                [
+                    ['label' => 'Ortsangabe', 'class' => 'cell-title'],
+                    ['label' => 'Termine'],
+                    ['label' => 'Hinweis'],
+                    ['label' => 'Aktionen', 'class' => 'cell-actions'],
+                ],
+                $rows,
+                $this->action(),
+                null,
+                'Noch keine Termine mit Ort.'
+            )
+            . '</div>';
+    }
+
+    /** Moves a time written at the end of a place into the entry's time. */
+    private function splitPlaceTimes(): never
+    {
+        if (!$this->checkToken()) {
+            $this->redirect(['tab' => 'places']);
+        }
+
+        $changed = 0;
+        $kept = 0;
+        foreach (Db::select('SELECT id, ort, uhrzeit FROM ' . Db::table(Events::TABLE) . " WHERE ort != ''") as $event) {
+            [$place, $time] = Events::splitPlaceTime((string)$event->ort);
+            if ($time === '') {
+                continue;
+            }
+            // An entry with another time of its own keeps its text: which one is right is not clear
+            if ((string)$event->uhrzeit !== '' && (string)$event->uhrzeit !== $time) {
+                $kept++;
+                continue;
+            }
+            Db::update(Events::TABLE, (int)$event->id, ['ort' => $place, 'uhrzeit' => $time]);
+            $changed++;
+        }
+
+        Flash::success($changed . ' Termine bereinigt.' . ($kept > 0 ? ' ' . $kept . ' Termine mit abweichender eigener Uhrzeit blieben unverändert.' : ''));
+        $this->redirect(['tab' => 'places']);
+    }
+
+    /** @return string|null The place being replaced if nothing was saved */
+    private function replacePlace(): ?string
+    {
+        $from = Request::string('from');
+        if (!$this->checkToken()) {
+            return $from;
+        }
+
+        $to = Request::string('to');
+        if ($to === '') {
+            Errors::add('to', 'Bitte geben Sie den neuen Ort an.');
+        } elseif (mb_strlen($to) > 120) {
+            Errors::add('to', 'Der Ort darf höchstens 120 Zeichen lang sein.');
+        }
+        if (Errors::has()) {
+            return $from;
+        }
+
+        Db::execute('UPDATE ' . Db::table(Events::TABLE) . ' SET ort = :to WHERE ort = :from', ['to' => $to, 'from' => $from]);
+        Flash::success('„' . $from . '“ ist jetzt „' . $to . '“.');
+        $this->redirect(['tab' => 'places']);
+    }
+
+    private function replaceForm(string $from): string
+    {
+        $count = 0;
+        foreach (Events::usedPlaces() as $used) {
+            if ((string)$used->ort === $from) {
+                $count = (int)$used->n;
+            }
+        }
+        [$suggested] = Events::splitPlaceTime($from);
+
+        $options = '<datalist id="orte">';
+        foreach (array_unique([...array_map(static fn(object $p): string => (string)$p->name, Events::placeList()), ...array_map(static fn(object $u): string => (string)$u->ort, Events::usedPlaces())]) as $place) {
+            $options .= '<option value="' . Html::e($place) . '">';
+        }
+        $options .= '</datalist>';
+
+        $fields = Form::field('Bisher', '<strong>' . Html::e($from) . '</strong> (' . $count . ' Termine)')
+            . Form::field('Neu', Html::input('to', $suggested, ['id' => 'to', 'list' => 'orte', 'maxlength' => 120, 'autocomplete' => 'off']) . $options, [
+                'name' => 'to',
+                'required' => true,
+                'hint' => 'Ein angelegter Ort oder eine andere benutzte Schreibweise; alle Termine mit der bisherigen Angabe bekommen diese.',
+            ]);
+
+        return Components::pageHeader('Ortsangabe ersetzen')
+            . Html::formOpen($this->action())
+            . Html::hidden('from', $from)
+            . Form::card(Form::section('', $fields), Form::actions('place_replace', 'Ersetzen', $this->url(['tab' => 'places'])))
+            . Html::formClose();
+    }
+
+    /** Takes a place text in use over as a maintained place. */
+    private function adoptPlace(): never
+    {
+        $name = Request::string('name');
+        if ($this->checkToken() && $name !== '' && mb_strlen($name) <= 120
+            && Db::first('SELECT id FROM ' . Db::table(Events::PLACE) . ' WHERE name = :name', ['name' => $name]) === null) {
+            Db::insert(Events::PLACE, ['name' => $name, 'color' => '']);
+            Flash::success('„' . $name . '“ ist als Ort angelegt.');
+        }
+        $this->redirect(['tab' => 'places']);
     }
 
     // -----------------------------------------------------------------

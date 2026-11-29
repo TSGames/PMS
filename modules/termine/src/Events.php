@@ -270,16 +270,59 @@ final class Events
         return Db::select('SELECT * FROM ' . Db::table(self::PLACE) . ' ORDER BY name');
     }
 
-    /** @return list<string> Places for the suggestion list: maintained ones plus every place used so far */
+    /**
+     * Places for the suggestion list: the maintained ones. Only while none
+     * are maintained, every place used so far - otherwise every spelling
+     * ever typed or imported ends up in the list.
+     *
+     * @return list<string>
+     */
     public static function places(): array
     {
         $places = array_map(static fn(object $place): string => (string)$place->name, self::placeList());
+        if ($places !== []) {
+            return $places;
+        }
         foreach (Db::select('SELECT DISTINCT ort FROM ' . Db::table(self::TABLE) . " WHERE ort != '' ORDER BY ort") as $row) {
             if (!in_array((string)$row->ort, $places, true)) {
                 $places[] = (string)$row->ort;
             }
         }
         return $places;
+    }
+
+    /**
+     * Every place used by an entry, with how often.
+     *
+     * @return list<object{ort: string, n: int}>
+     */
+    public static function usedPlaces(): array
+    {
+        return Db::select(
+            'SELECT ort, COUNT(*) AS n FROM ' . Db::table(self::TABLE) . " WHERE ort != '' GROUP BY ort ORDER BY ort"
+        );
+    }
+
+    /**
+     * Splits a time written at the end of a place: "Mittelschmalkalden,
+     * 19:30 Uhr!!" => ["Mittelschmalkalden", "19:30"]. The former plans had
+     * no field for the time, so it ended up in the text.
+     *
+     * @return array{0: string, 1: string} place, and the time or ''
+     */
+    public static function splitPlaceTime(string $place): array
+    {
+        if (preg_match('/^(.*?)[\s,;:-]*\b(\d{1,2})(?:[:.](\d{2}))?\s*Uhr\b[\s!.]*$/u', trim($place), $m) !== 1) {
+            return [trim($place), ''];
+        }
+        $hour = (int)$m[2];
+        $minute = (int)($m[3] ?? 0);
+        // "Probe um 19 Uhr": the connecting word goes with the time
+        $rest = trim((string)preg_replace('/\s+(um|ab|gegen)$/iu', '', trim($m[1])));
+        if ($hour > 23 || $minute > 59 || $rest === '') {
+            return [trim($place), ''];
+        }
+        return [$rest, sprintf('%02d:%02d', $hour, $minute)];
     }
 
     /** @return array<string, string> lower-case place name => colour */
