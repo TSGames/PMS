@@ -84,6 +84,13 @@ mit unbekannter Kennung zeigt einen Hinweis und steht im Protokoll. Die
 Kennungen `naechste`, `liste` und `kalender` sind vergeben, ebenso alles,
 was mit `kalender_` beginnt.
 
+Auf dem Handy (bis 600 Pixel Breite) erscheinen Listen als Karten mit
+Datumsblock statt als Tabelle; der Kalender zeigt ein kompaktes Raster mit
+einem Punkt an Tagen mit Terminen und darunter die Termine des Monats als
+Liste, ein Tipp auf den Tag springt dorthin. Viele Templates lösen Tabellen
+im Inhalt auf dem Handy in einzelne Blöcke auf; das Modul schirmt seine
+eigenen Tabellen davon ab. Gedruckt wird immer die Tabelle.
+
 **XLSX-Import** übernimmt Termine aus einer Excel-Tabelle (.xlsx, ein
 Termin je Zeile) in drei Schritten:
 
