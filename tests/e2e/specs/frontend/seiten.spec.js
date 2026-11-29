@@ -149,3 +149,35 @@ test('Ein Inhalt mit [php]-Block wird ausgeführt', async ({ page }) => {
   await expect(page.locator('body')).not.toContainText('ParseError');
   await expectNoPhpError(page);
 });
+
+test('B34: Ein fehlerhafter [php]-Block legt nicht die ganze Seite lahm', async ({ page, request }) => {
+  // Wie auf einer laufenden Website: Die Mitgliederliste rief members() auf,
+  // nachdem die Variablen, die sie las, entfernt waren - count(null) wirft
+  // unter PHP 8 einen TypeError, und den fing make_dynamic() nicht ab.
+  require('child_process').execFileSync('php', ['-r', `
+    $d = new SQLite3(getenv("PMS_MOCK_DB") ?: "/var/db/default.sqlite");
+    $s = $d->prepare("UPDATE item SET content = :c WHERE id = 2");
+    $s->bindValue(":c", "Davor [php]echo count(null);[/php] [php]undefinierte_funktion();[/php] Danach");
+    $s->execute();
+  `]);
+
+  const antwort = await request.get('index.php?item=2');
+  expect(antwort.status()).toBe(200);
+  const html = await antwort.text();
+  expect(html).toContain('Davor');
+  expect(html).toContain('Danach');
+  // Besucher sehen weder Fehlertext noch Pfade
+  expect(html).not.toContain('TypeError');
+  expect(html).not.toContain('functions_content.php');
+  expect(html).not.toContain('php_block_error');
+
+  // Redakteure sehen beim Bearbeiten auf der Seite, was schiefging
+  await page.goto('index.php');
+  await page.fill('input[name="name"]', 'redakteur');
+  await page.fill('input[name="password"]', 'admin123');
+  await page.click('input[name="user_login"]');
+  await page.goto('index.php?item=2');
+  await expect(page.locator('.php_block_error')).toHaveCount(2);
+  await expect(page.locator('.php_block_error').first()).toContainText('TypeError');
+  await expect(page.locator('body')).toContainText('Danach');
+});

@@ -102,3 +102,7 @@
 
     @page { size: A4; margin: 18mm 15mm; }
 }
+
+/* Tables and calendar need the full width of the content column; templates
+   often cap text at a reading width. */
+.content_text:has(.mod-termine) { max-width: none; }

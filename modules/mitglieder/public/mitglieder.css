@@ -39,3 +39,11 @@
 
 .mitglied-chor { color: var(--mitglied-farbe); font-weight: 600; }
 .mitglied-stimme { font-style: italic; }
+
+/* The list may sit inside the former wrapper <div class="members">, which
+   site templates turn into a narrow grid of its own; it would squeeze the
+   whole list into one cell. Neutralise the wrapper, and let the content
+   column use its full width while it holds the list (templates often cap
+   text at a reading width). */
+.members:has(> .mod-mitglieder) { display: block; }
+.content_text:has(.mod-mitglieder) { max-width: none; }

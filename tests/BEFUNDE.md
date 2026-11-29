@@ -276,6 +276,17 @@ TinyMCE, im Backend wie beim Bearbeiten auf der Seite: Dessen Einstellung
 sehen, in der Quelltext-Ansicht stehen sie. Quill selbst startet auf einem
 solchen Text nicht mehr und lässt das Textfeld stehen.
 
+### B34 – Ein fehlerhafter [php]-Block brachte die ganze Seite zum Absturz
+`make_dynamic()` fing beim Ausführen eines `[php]`-Blocks nur `ParseError`
+und `Exception` ab. Unter PHP 8 werfen viele Fehler aber `Error` oder
+`TypeError` - etwa `count(null)` oder der Aufruf einer Funktion, deren
+Definition fehlt. Die Seite endete dann mit einem 500er. Auf einer
+laufenden Website traf das die Mitgliederliste, deren Code die Variablen
+`#mitglied_…#` las. Außerdem gab der Fang die vollständige Ausnahme samt
+Pfaden und Aufrufkette mit `print_r()` an jeden Besucher aus. Jetzt fällt
+nur der Block weg, der Fehler steht im Protokoll, und nur Redakteure sehen
+eine kurze Meldung.
+
 ### B6 – Die Variablen-Seite lud den Editor von einem CDN
 Die Seite band den Monaco-Editor von `cdn.jsdelivr.net` ein - rund fünf
 Megabyte, bei jeder Bearbeitung eine Anfrage an einen Dritt-Server, und

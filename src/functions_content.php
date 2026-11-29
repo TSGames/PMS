@@ -101,10 +101,24 @@
 				}
 				if($j_zaehler==1)
 					{
+					$ob_level=ob_get_level();
 					try {
 						eval('ob_start();' .php_block_code($str3[0]).'$str.=ob_get_clean();');
-					}catch(ParseError|Exception $e) {
-						$str.=print_r($e, true);
+					}catch(Throwable $e) {
+						// Any failure inside a [php] block - also Error and
+						// TypeError, e.g. count(null) or an undefined function -
+						// used to take the whole page down with a 500. Now the
+						// block is dropped, the error goes to the log, and only
+						// editors see a short note. The former print_r($e)
+						// showed paths and the stack trace to every visitor.
+						while(ob_get_level()>$ob_level) ob_end_clean();
+						error_log("PMS [php] block failed: ".get_class($e).": ".$e->getMessage());
+						global $item_allowed_edit;
+						if(!empty($item_allowed_edit))
+							{
+							$str.='<div class="php_block_error">Fehler im &#91;php]-Block: '
+								.str_replace("[","&#91;",htmlspecialchars(get_class($e).": ".$e->getMessage(),ENT_QUOTES,"UTF-8")).'</div>';
+						}
 					}
 				}
 				if($smiley) $str.=smileys($str3[1]);

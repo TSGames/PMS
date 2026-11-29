@@ -3,11 +3,11 @@
         {
             "id": "mitglieder",
             "name": "Mitglieder",
-            "version": "1.0.0",
+            "version": "1.0.1",
             "description": "Mitglieder mit Bild, Stimme, Chor und Beitrittsjahr pflegen; Liste und Geburtstage für die Website.",
             "files": {
-                "module.php": "c202bb5ee90f59adc3c6dc29405e1af337a910e3b9fe54e55c455e347c53767f",
-                "public/mitglieder.css": "9a5aeae35c1c100e9e24733c9feb5a57c2675f78e9d233cfe22a9a51a78233e6",
+                "module.php": "a33d679c36154b5599395c2de416f9b9fc70657a28c548c64a4461033460b142",
+                "public/mitglieder.css": "13b889e88a5a0c8b1e1a3330c9635dbea0dc0506988a09729fdd23568d5a51d7",
                 "schema.sql": "629bf7aeb0825af12dc02a99be1d9f3be89507557bde726b7068149b0fd3f827",
                 "src/Backend.php": "9ce26e1a28058d780eb0e7bf6270d64ad64c3d2a9dc2851d8f71e1e9ee8258dd",
                 "src/LegacyImport.php": "2ec23c55df5da683e80cfd135833bd606e720788f40f9864d3b7fdd85e0fcfb6",
@@ -18,11 +18,11 @@
         {
             "id": "termine",
             "name": "Termine",
-            "version": "1.1.0",
+            "version": "1.1.1",
             "description": "Proben und Veranstaltungen für beliebig viele Gruppen; nächste Termine, Liste, Monatskalender, Druckansicht und Kurzfassung je Gruppe für die Website.",
             "files": {
-                "module.php": "b588a6d9d7aac1bfa4b9b13a4c04decf006f689f420f7805d014a76966a99386",
-                "public/termine.css": "a723164d57d23dcca0d9543c64f4af55a5516e1987ceeb86f17e049671348340",
+                "module.php": "34946334c56ebd104cd8249b1f6240176c192549fb5a31aa527cecebcc176785",
+                "public/termine.css": "0a7f6a80407403a270399ab70b867dd261f9da5e667cb13368ae35d06bc987db",
                 "public/termine.js": "9b55f5640b4dd23acdbd904a0c59e078c909d33c0cfe29202a65da54a11da483",
                 "schema.sql": "0b128549ed05038ff5a2abfab14fde7f2a13cefd80e39708e67adfc5021e864f",
                 "src/Backend.php": "8ed2878aef5158e011ad43aeb0fb70ba1960775787d093a5939c4aeba6ee2124",
