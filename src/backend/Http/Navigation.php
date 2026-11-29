@@ -40,6 +40,7 @@ final class Navigation
             ['action' => 'activity', 'label' => 'Website-Status', 'icon' => 'pulse', 'info' => 'Anzeige aktueller Website-Aktivitäten'],
             ['action' => 'page', 'label' => 'Website anzeigen', 'icon' => 'globe', 'info' => 'Die Website anzeigen', 'href' => 'index.php', 'target' => '_blank'],
             ['action' => 'weekly_report', 'label' => 'Wochenbericht', 'icon' => 'bell', 'info' => 'Zahlen der Vorwoche und Push-Benachrichtigungen'],
+            ['action' => 'modules', 'label' => 'Module', 'icon' => 'puzzle', 'info' => 'Erweiterungen installieren, aktualisieren und für diese Website einschalten'],
         ];
     }
 
@@ -56,7 +57,7 @@ final class Navigation
         'Inhalt' => ['item', 'var', 'poll'],
         'Struktur' => ['menu', 'cat', 'subcat'],
         'Benutzer' => ['user', 'bans'],
-        'System' => ['config', 'backup', 'events', 'activity', 'weekly_report'],
+        'System' => ['config', 'backup', 'events', 'activity', 'weekly_report', 'modules'],
         'Website' => ['page'],
     ];
 
@@ -83,6 +84,22 @@ final class Navigation
             }
         }
 
+        // The areas of the enabled modules, in a group of their own
+        $modules = [];
+        foreach (\Pms\Module\Registry::active() as $manifest) {
+            if ($manifest->controller !== '' && Auth::isLoggedIn()) {
+                $modules[] = [
+                    'action' => Routes::MODULE_ACTION_PREFIX . $manifest->id,
+                    'label' => $manifest->name,
+                    'icon' => $manifest->icon,
+                    'info' => $manifest->description,
+                ];
+            }
+        }
+        if ($modules !== []) {
+            $groups[] = ['label' => 'Module', 'items' => $modules];
+        }
+
         return $groups;
     }
 
@@ -94,7 +111,9 @@ final class Navigation
                 return $entry['label'];
             }
         }
-        return '';
+
+        $module = \Pms\Module\Registry::find(Routes::moduleOf($action));
+        return $module !== null ? $module->name : '';
     }
 
     /**
@@ -122,7 +141,7 @@ final class Navigation
     /** Aktionen, die nur Super-Administratoren offenstehen. */
     public static function requiresSuperAdmin(string $action): bool
     {
-        return in_array($action, ['config', 'bans', 'backup'], true);
+        return in_array($action, ['config', 'bans', 'backup', 'modules'], true);
     }
 
     /** Darf der angemeldete Benutzer diese Aktion sehen? */

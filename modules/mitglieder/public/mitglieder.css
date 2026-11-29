@@ -1,0 +1,41 @@
+/* Members module: cards on the website */
+.mod-mitglieder {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+    margin: 16px 0;
+}
+
+.mitglied {
+    --mitglied-farbe: #444;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-left: 4px solid var(--mitglied-farbe);
+    border-radius: 6px;
+    background: #fff;
+    text-align: left;
+}
+
+.mitglied-bild {
+    flex: 0 0 84px;
+    width: 84px;
+    height: 108px;
+    object-fit: cover;
+    border-radius: 4px;
+    background: #eee;
+}
+
+.mitglied-text { min-width: 0; }
+.mitglied-text p { margin: 2px 0; font-size: 0.9em; }
+
+.mitglied-name {
+    margin: 0 0 2px;
+    font-size: 1.05em;
+    color: var(--mitglied-farbe);
+}
+
+.mitglied-chor { color: var(--mitglied-farbe); font-weight: 600; }
+.mitglied-stimme { font-style: italic; }

@@ -39,6 +39,7 @@ final class Kernel
         'activity' => \Pms\Backend\Controller\ActivityController::class,
         'share_landing' => \Pms\Backend\Controller\ShareLandingController::class,
         'weekly_report' => \Pms\Backend\Controller\WeeklyReportController::class,
+        'modules' => \Pms\Backend\Controller\ModulesController::class,
     ];
 
     /**
@@ -106,7 +107,14 @@ final class Kernel
         }
 
         // Module
-        $app->map($methods, Routes::MODULE_PATH, static function (ServerRequestInterface $request, ResponseInterface $response) use ($modules, $moduleContent) {
+        $app->map($methods, Routes::MODULE_PATH, static function (ServerRequestInterface $request, ResponseInterface $response, array $args) use ($modules, $moduleContent) {
+            // An enabled module with an area of its own runs through its
+            // controller like any other area
+            $action = Routes::MODULE_ACTION_PREFIX . (string)($args['modul'] ?? '');
+            if (Routes::moduleOf($action) !== '') {
+                return self::page($request, $response, $action, $modules, $moduleContent);
+            }
+
             Request::bind($request, '');
             $response->getBody()->write(self::render($moduleContent, '', $modules));
             return $response;
@@ -169,7 +177,7 @@ final class Kernel
             return $response;
         }
 
-        $module = Routes::currentModule();
+        $module = Routes::moduleOf($action) !== '' ? '' : Routes::currentModule();
         if ($module !== '') {
             $response->getBody()->write(self::render($moduleContent, '', $modules));
             return $response;
@@ -193,7 +201,11 @@ final class Kernel
             return $blocking;
         }
 
-        $class = self::CONTROLLERS[$action] ?? self::CONTROLLERS['home'];
+        $module = \Pms\Module\Registry::find(Routes::moduleOf($action));
+        $class = $module !== null ? $module->controller : (self::CONTROLLERS[$action] ?? self::CONTROLLERS['home']);
+        if (!is_subclass_of($class, Controller::class)) {
+            $class = self::CONTROLLERS['home'];
+        }
         /** @var Controller $controller */
         $controller = new $class();
 

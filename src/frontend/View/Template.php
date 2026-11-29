@@ -102,7 +102,8 @@ final class Template
         // Absolut, nicht "pms.css": Unter einer sprechenden Adresse wie
         // /content/probenplan.html zeigte der relative Verweis auf
         // /content/pms.css.
-        return $styles . '<link rel="stylesheet" type="text/css" href="' . Url::asset('pms.css') . '">';
+        return $styles . '<link rel="stylesheet" type="text/css" href="' . Url::asset('pms.css') . '">'
+            . "\n" . \Pms\Module\Registry::frontendHead();
     }
 
     /**

@@ -565,6 +565,8 @@
 							$content=str_replace($search,$replace,$content);
 						}
 					}
+					// Placeholders of the enabled modules (#mitglieder# etc.)
+					$content=\Pms\Module\Registry::replacePlaceholders((string)$content);
 					if($return) return array($content,$dyn);
 					return $content;
 				}

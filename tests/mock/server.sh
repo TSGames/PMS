@@ -33,6 +33,8 @@ start() {
         exit 1
     fi
     mkdir -p "$RUNTIME/logs"
+    # Modules: installed into the runtime directory, fetched from the working tree
+    PMS_MODULES_DIR="$RUNTIME/modules" PMS_MODULES_SOURCE="$REPO_ROOT/modules" \
     PHP_INI_SCAN_DIR="$CONF_DIR" php -S "$HOST:$PORT" -t "$REPO_ROOT/src" \
         "$REPO_ROOT/tests/mock/router.php" >"$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"

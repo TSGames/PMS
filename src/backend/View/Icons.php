@@ -26,6 +26,8 @@ final class Icons
         'shield' => '<path d="M12 3.5 19 6v6c0 4-3 7-7 8.5C8 19 5 16 5 12V6z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/>',
         'pulse' => '<path d="M3.5 12.5h4l2-6 3.5 12 2.5-6h5"/>',
         'bell' => '<path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+        'puzzle' => '<path d="M4.5 8.5h4a2 2 0 1 1 4 0h4v4a2 2 0 1 0 0 4v3h-12z"/>',
+        'calendar' => '<path d="M4.5 6.5h15v13h-15z"/><path d="M4.5 10.5h15"/><path d="M8.5 4v4M15.5 4v4"/>',
         'archive' => '<path d="M3.5 6.5h17v3.5h-17z"/><path d="M5.5 10v9.5h13V10"/><path d="M10 13.5h4"/>',
         'globe' => '<circle cx="12" cy="12" r="8.2"/><path d="M4 12h16"/><path d="M12 3.8c2.2 2.3 3.3 5 3.3 8.2s-1.1 5.9-3.3 8.2c-2.2-2.3-3.3-5-3.3-8.2S9.8 6.1 12 3.8z"/>',
         'refresh' => '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4.5V9H15"/>',

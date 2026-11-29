@@ -58,6 +58,7 @@ test('Navigation enthält alle Hauptbereiche, nach Gruppen geordnet', async ({ p
     'Ereignisse',
     'Website-Status',
     'Wochenbericht',
+    'Module',
     // Website
     'Website anzeigen',
   ]);

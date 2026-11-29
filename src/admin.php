@@ -39,6 +39,9 @@ Auth::handleRequest($action);
 Auth::resumePendingAction($action);
 Auth::enforceBackendAccess();
 
+// Make the classes of enabled modules loadable
+\Pms\Module\Registry::boot();
+
 $modul_name = [];
 $modul_content = '';
 

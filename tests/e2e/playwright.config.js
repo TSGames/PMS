@@ -57,6 +57,11 @@ module.exports = defineConfig({
   webServer: {
     command: `PHP_INI_SCAN_DIR=${CONF_DIR} php -S ${HOST}:${PORT} -t ${REPO_ROOT}/src ${REPO_ROOT}/tests/mock/router.php`,
     url: `${BASE_URL}admin`,
+    // Modules: installed into the runtime directory, fetched from the working tree
+    env: {
+      PMS_MODULES_DIR: `${REPO_ROOT}/tests/.runtime/modules`,
+      PMS_MODULES_SOURCE: `${REPO_ROOT}/modules`,
+    },
     reuseExistingServer: true,
     timeout: 20000,
     stdout: 'ignore',

@@ -223,3 +223,12 @@ CREATE TABLE visitors_counter (
   content INTEGER,
   time INTEGER
 );
+
+-- Which modules are enabled for this website (Module\Registry). The files
+-- of the modules live under /var/db/modules; their own tables are created
+-- by each module's schema.sql when it is enabled.
+CREATE TABLE modules (
+  id TEXT PRIMARY KEY,
+  active INTEGER NOT NULL DEFAULT 0,
+  version TEXT
+);

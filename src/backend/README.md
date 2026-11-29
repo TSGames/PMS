@@ -91,6 +91,20 @@ Feste Regeln:
    `tests/e2e/lib/screens.js` aufnehmen, damit er in Smoke-Test und
    Screenshots erscheint.
 
+## Module
+
+Optionale Funktionen (Mitglieder, Termine) liegen nicht in diesem
+Verzeichnis, sondern als Module unter `modules/<kennung>/` im Repository.
+Der Bereich „Module“ (`Controller\ModulesController`, nur
+Super-Administratoren) holt sie über `Pms\Module\Installer` aus dem Git
+nach `/var/db/modules` und schaltet sie je Website ein.
+
+Ein Modul bringt genau einen Controller mit, der von `Controller` erbt und
+unter `/admin/modul/<kennung>` läuft (Aktion `mod_<kennung>`). Für ihn
+gelten dieselben Regeln wie für jeden Bereich hier. Mehrere Ansichten eines
+Moduls unterscheidet der Parameter `tab`. Aufbau, Platzhalter und der
+Ablauf beim Ändern eines Moduls stehen in `docs/MODULE.md`.
+
 ## Eine Übersicht bauen
 
 Alle Listen des Backends folgen demselben Muster. `Support\Listing` baut die

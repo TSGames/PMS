@@ -104,6 +104,9 @@ for (const engine of ['quill', 'tinymce']) {
     await expect(page.locator('.tox-tinymce')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('.ql-editor')).toHaveCount(0);
 
+    // Sichtbar heißt noch nicht fertig: Unter Last setzt die Initialisierung
+    // den Inhalt sonst nach dem Einfügen zurück
+    await page.waitForFunction(() => window.tinymce?.activeEditor?.initialized === true);
     await page.evaluate(() => window.tinymce.activeEditor.insertContent('<p>Nachtrag</p>'));
     await submit(page, '#item_button1');
 

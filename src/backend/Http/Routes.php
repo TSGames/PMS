@@ -33,6 +33,7 @@ final class Routes
         'logout' => '/admin/abmelden',
         'load_last' => '/admin/fortsetzen',
         'update' => '/admin/aktualisierung',
+        'modules' => '/admin/module',
         'xlsx_import_ajax' => '/admin/api/xlsx-import',
         'crop_image_ajax' => '/admin/api/bild-zuschneiden',
         'options_ajax' => '/admin/api/auswahl',
@@ -63,7 +64,30 @@ final class Routes
     /** Pfad einer Aktion, inklusive Basispfad. */
     public static function path(string $action): string
     {
+        $module = self::moduleOf($action);
+        if ($module !== '') {
+            return self::basePath() . '/admin/modul/' . $module;
+        }
+
         return self::basePath() . (self::PATHS[$action] ?? self::PATHS['home']);
+    }
+
+    /** Prefix of the action under which a module's area runs. */
+    public const MODULE_ACTION_PREFIX = 'mod_';
+
+    /**
+     * Module id for an action such as "mod_mitglieder" - empty if the action
+     * belongs to no enabled module with an area of its own.
+     */
+    public static function moduleOf(string $action): string
+    {
+        if (!str_starts_with($action, self::MODULE_ACTION_PREFIX)) {
+            return '';
+        }
+        $id = substr($action, strlen(self::MODULE_ACTION_PREFIX));
+        $manifest = \Pms\Module\Registry::find($id);
+
+        return $manifest !== null && $manifest->controller !== '' ? $id : '';
     }
 
     /**
@@ -88,7 +112,17 @@ final class Routes
     {
         $path = '/' . trim(substr($path, strlen(self::basePath())), '/');
         $found = array_search($path, self::PATHS, true);
-        return is_string($found) ? $found : '';
+        if (is_string($found)) {
+            return $found;
+        }
+
+        // Area of a module: /admin/modul/<id>
+        if (preg_match('#^/admin/modul/([a-z][a-z0-9_]*)$#', $path, $match) === 1) {
+            $action = self::MODULE_ACTION_PREFIX . $match[1];
+            return self::moduleOf($action) !== '' ? $action : '';
+        }
+
+        return '';
     }
 
     /**
@@ -108,7 +142,7 @@ final class Routes
         }
 
         $legacy = $_POST['action'] ?? $_GET['action'] ?? '';
-        if (is_string($legacy) && self::has($legacy)) {
+        if (is_string($legacy) && (self::has($legacy) || self::moduleOf($legacy) !== '')) {
             return $legacy;
         }
 

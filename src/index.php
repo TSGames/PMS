@@ -11,6 +11,10 @@ if(!(($_SESSION['pmsglobal'] ?? 0)==1 && from_db("user",(int)($_SESSION['userid'
     \Pms\Frontend\Http\Input::neutralizeRequest();
 }
 
+// Make the classes of enabled modules loadable; replace_dynamic() fills
+// in their placeholders
+\Pms\Module\Registry::boot();
+
 use Pms\Data\Db;
 use Pms\Frontend\Http\Forms;
 use Pms\Frontend\Http\Kernel;

@@ -1779,3 +1779,14 @@ body.login-page {
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     margin-bottom: 0;
 }
+
+/* Module management: the buttons of a row side by side, each in its own form */
+.module-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2, 8px); justify-content: flex-end; }
+.module-actions form { display: inline; margin: 0; }
+
+/* Building blocks for the areas of modules */
+.module-section { margin: var(--space-5, 24px) 0; }
+.module-section h3 { display: flex; align-items: center; gap: var(--space-3, 12px); margin: 0 0 var(--space-2, 8px); }
+.member-thumb { width: 36px; height: 46px; object-fit: cover; border-radius: 4px; display: block; }
+.member-portrait { display: block; width: 84px; border-radius: 4px; margin-bottom: 8px; }
+.member-color { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: middle; }

@@ -1,0 +1,103 @@
+/* Schedule module: next entries, list, calendar and print view */
+.mod-termine { margin: 16px 0; text-align: left; }
+
+.termine-kopf { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.termine-drucken {
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 6px;
+    background: #27ae60;
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+}
+.termine-drucken:hover { background: #229954; }
+
+.termine-leer { color: #666; font-style: italic; }
+
+/* Next rehearsal / next event */
+.termine-naechste {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+}
+.termin-karte {
+    padding: 14px;
+    border: 2px solid #ddd;
+    border-radius: 8px;
+    background: #fff;
+}
+.termin-art {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 4px;
+    font-size: 0.72em;
+    font-weight: 700;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+}
+.termin-probe .termin-art { background: #e8f4f8; color: #2471a3; }
+.termin-veranstaltung .termin-art { background: #fdeef0; color: #b03a2e; }
+.termin-datum { font-weight: 700; margin-bottom: 4px; }
+.termin-zeit, .termin-ort { color: #555; font-size: 0.92em; }
+.termin-titel { font-weight: 600; margin-top: 6px; }
+.termin-gruppen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.termin-gruppe { padding: 2px 8px; border-radius: 3px; font-size: 0.72em; font-weight: 600; }
+.termin-gruppe-chor { background: #d5f4e6; color: #1e8449; }
+.termin-gruppe-bergfreunde { background: #fdebd0; color: #af601a; }
+
+/* List */
+.termine-tabelle { overflow-x: auto; }
+.termine-tabelle table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
+.termine-tabelle th { background: #34495e; color: #fff; text-align: left; padding: 8px 7px; }
+.termine-tabelle td { padding: 7px; border-bottom: 1px solid #ddd; vertical-align: top; }
+.termine-tabelle tbody tr:nth-child(even) td { background: #f5f7f9; }
+.termine-tabelle tbody tr.termin-veranstaltung td { background: #fdf3f4; }
+
+.termine-archiv { margin: 16px 0; }
+.termine-archiv summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+
+/* Calendar */
+.termine-kalender { margin-top: 24px; }
+.termine-kalender-kopf { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.termine-kalender table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.termine-kalender th { background: #34495e; color: #fff; padding: 6px; font-size: 0.85em; }
+.termine-kalender td { border: 1px solid #ddd; height: 76px; padding: 4px; vertical-align: top; font-size: 0.8em; background: #fff; }
+.termine-kalender td.termine-tag-leer { background: #f7f7f7; }
+.termine-kalender td.termine-heute { background: #eaf2fb; border-color: #3498db; }
+.termine-tag { display: block; font-weight: 700; color: #555; margin-bottom: 2px; }
+.termine-eintrag { margin-top: 2px; padding: 2px 4px; border-radius: 3px; background: #e8f4f8; color: #1b4f72; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.termine-eintrag.termin-veranstaltung { background: #fdeef0; color: #922b21; }
+.termine-eintrag span { font-weight: 700; }
+
+/* Summary sentences (#probenplan_chor#, #probenplan_bergfreunde#) */
+.probenplan-kurz p { margin: 0 0 8px; }
+.probenplan-singstunde .termin-ort { color: #060; }
+.termin-ort-wernshausen { color: #f00; }
+.probenplan-singstunde .termin-ort-wernshausen { color: #f00; }
+.termin-ort-moeckers { color: #00f; }
+.probenplan-singstunde .termin-ort-moeckers { color: #00f; }
+
+/* Heading and footer of the print view stay hidden on screen */
+.termine-druckkopf, .termine-druckfuss { display: none; }
+
+@media print {
+    html.termine-print body * { visibility: hidden; }
+    html.termine-print .termine-druckbereich,
+    html.termine-print .termine-druckbereich * { visibility: visible; }
+    html.termine-print .termine-druckbereich { position: absolute; left: 0; top: 0; width: 100%; }
+
+    html.termine-print .termine-druckkopf { display: block; border-bottom: 2px solid #333; margin-bottom: 14px; }
+    html.termine-print .termine-druckkopf h1 { font-size: 20px; margin: 0 0 4px; }
+    html.termine-print .termine-druckkopf p { font-size: 12px; color: #555; margin: 0 0 10px; }
+    html.termine-print .termine-druckfuss { display: block; margin-top: 16px; padding-top: 8px; border-top: 1px solid #ccc; font-size: 11px; color: #777; }
+
+    html.termine-print .termine-tabelle table { font-size: 12px; }
+    html.termine-print .termine-tabelle thead { display: table-header-group; }
+    html.termine-print .termine-tabelle tr { page-break-inside: avoid; }
+    html.termine-print .termine-tabelle th,
+    html.termine-print .termine-tabelle td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+    @page { size: A4; margin: 18mm 15mm; }
+}

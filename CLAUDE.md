@@ -66,6 +66,15 @@ There is no migration system. `entrypoint.sh` runs `init.php` → `pms_db_class:
 - The container has no cron: `entrypoint.sh` loops `php cron.php` every 15 minutes; `cron.php` decides itself whether something is due (`Report\WeeklyReport::isDue()`: Mondays from 08:00 Europe/Berlin, once per week). `php src/cron.php --force` sends last week's report immediately. On the CLI `SCRIPT_NAME` is a filesystem path, so don't build URLs with `Routes::path()` there.
 - `item_views` logs every frontend content view (filled in `counter.php`); `visitors_counter` is only "who's online now" and gets pruned — don't use it for history.
 
+### Modules: optional features fetched from git
+
+`modules/<id>/` in this repo holds optional features (currently `mitglieder`, `termine`). They are **not** part of the image: the backend (`/admin/module`, super admins only) fetches them from the repo's `modules/` directory on GitHub via `Pms\Module\Installer` and stores them under `/var/db/modules` (outside the webroot, on the DB volume). `modules/index.json` lists every module with a SHA-256 per file; the installer refuses anything that does not match. **After every change to a module run `php build/modules-index.php` and commit the result** - `tests/unit/ModulesTest.php` fails otherwise. Bump `version` in `module.php` so installs see an update.
+
+- A module is `module.php` (manifest, see `Pms\Module\Manifest`), `schema.sql` (repeatable statements only, `{prefix}` placeholder, tables named `mod_<id>_…`), classes under `src/` in `Pms\Modules\<Id>\`, and browser files under `public/` (served by `src/module_asset.php`).
+- Enabling is per site (table `modules`). An enabled module gets one backend controller at `/admin/modul/<id>` (action `mod_<id>`, extends the normal backend `Controller`) and its placeholders such as `#mitglieder#`, which `replace_dynamic()` fills via `Registry::replacePlaceholders()`.
+- Placeholder output passes through `make_dynamic()` afterwards, so the registry encodes every `[`; module views must still HTML-escape everything themselves.
+- The source is fixed in code (`Installer::DEFAULT_SOURCE`) and only overridable through the environment (`PMS_MODULES_SOURCE`, `PMS_MODULES_DIR`); the mock server and Playwright point both at the working tree and `tests/.runtime/modules`. Never make the source configurable through a form.
+
 ### Routing
 
 `.htaccess` rewrites `/admin(/.*)?` to `admin.php`; pretty URLs (`/content/...`, `/action/...`, `/rss/...`) rewrite to `index.php`/`rss.php` with query params. `tests/mock/router.php` reproduces these rules for the PHP dev server. Inside the backend, `Http\Routes::PATHS` maps a symbolic action name (e.g. `item`) to its path (`/admin/inhalte`); `Http\Kernel::CONTROLLERS` maps actions to controller classes.
