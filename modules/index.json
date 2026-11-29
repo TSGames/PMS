@@ -18,17 +18,17 @@
         {
             "id": "termine",
             "name": "Termine",
-            "version": "1.2.0",
+            "version": "1.3.0",
             "description": "Proben und Veranstaltungen für beliebig viele Gruppen; nächste Termine, Liste, Monatskalender, Druckansicht und Kurzfassung je Gruppe für die Website.",
             "files": {
-                "module.php": "3e8a5deeb88841f2b54ef5c1472636c595f2fcf5a210ea9500ecd172eb9f8560",
-                "public/termine.css": "0a7f6a80407403a270399ab70b867dd261f9da5e667cb13368ae35d06bc987db",
-                "public/termine.js": "9b55f5640b4dd23acdbd904a0c59e078c909d33c0cfe29202a65da54a11da483",
-                "schema.sql": "0b128549ed05038ff5a2abfab14fde7f2a13cefd80e39708e67adfc5021e864f",
-                "src/Backend.php": "de579fa52ac1469e305583842964a61e1fad59f3b922a7b847db8f6d64d45060",
-                "src/Events.php": "d93b8bf2008a99b8a16733593c44ab5e928d395c14eb72795b6d63ecc3b6d118",
+                "module.php": "4e44d5fa65724cdbd772587134d9fb6ddbfaaf25be7be7d48aedc13fc813169d",
+                "public/termine.css": "6985a7f5b613f7b4c3407c6ce2bf338cabf928bf327a1c3c41beddba992d4c30",
+                "public/termine.js": "6e9767f095bacabcfbab9b2e40660f034eae54c578f700ef2241795c348440ec",
+                "schema.sql": "27c15c683cdf2faedcd952c3bcee15f77717caec75b0f5083a62ba550bdb8093",
+                "src/Backend.php": "2eb4cb3465e5a891cdd6957beacf51c8fe5d4d41e3eb9263fffcda688f845e48",
+                "src/Events.php": "ce1f8752e16fe30b4bca3f960a431fb907eb879a5ca6bd56bffde85e8fe73f49",
                 "src/LegacyImport.php": "b536e0fbe86ba80fbeffa191ab8382208396a3c46f6550d261127fc92948f55a",
-                "src/View.php": "93b3e41c5f9f5d1f7219605ce1da67d56c9e1d80fb2684302a5357375ea7835e"
+                "src/View.php": "3e1b6fa9149ad82b7702190744d76bdd1c858b8aa7ef5b63386cdbd72a11205e"
             }
         }
     ]

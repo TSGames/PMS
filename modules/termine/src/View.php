@@ -48,7 +48,7 @@ final class View
             $html .= '<div class="termin-karte termin-' . $type . '">'
                 . '<span class="termin-art">' . ($type === 'probe' ? 'Nächste Probe' : 'Nächste Veranstaltung') . '</span>'
                 . '<div class="termin-datum">' . self::e(Events::longDate((string)$event->datum)) . '</div>'
-                . ((string)$event->uhrzeit === '' ? '' : '<div class="termin-zeit">' . self::e((string)$event->uhrzeit) . ' Uhr</div>')
+                . self::timeDiv(Events::displayTime($event, $groups[(int)$event->id] ?? []))
                 . ((string)$event->ort === '' ? '' : '<div class="termin-ort">' . self::place((string)$event->ort, $colors) . '</div>')
                 . ((string)$event->titel === '' ? '' : '<div class="termin-titel">' . self::e((string)$event->titel) . '</div>')
                 . self::groupBadges($groups[(int)$event->id] ?? [])
@@ -76,12 +76,7 @@ final class View
             . '<div class="termine-druckfuss">Stand: ' . date('d.m.Y') . '</div>'
             . '</section>';
 
-        if ($past !== []) {
-            $html .= '<details class="termine-archiv"><summary>Vergangene Termine (' . count($past) . ')</summary>'
-                . self::table($past, true) . '</details>';
-        }
-
-        return $html;
+        return $html . self::archive($past, true);
     }
 
     /**
@@ -100,9 +95,14 @@ final class View
         }
 
         $events = Events::upcoming((int)$group->id, 12);
-        return $events === []
-            ? '<p class="termine-leer">Keine zukünftigen Termine vorhanden.</p>'
-            : '<div class="mod-termine">' . self::table($events, false) . '</div>';
+        $past = Events::past(50, (int)$group->id);
+
+        return '<div class="mod-termine">'
+            . ($events === []
+                ? '<p class="termine-leer">Keine zukünftigen Termine vorhanden.</p>'
+                : self::table($events, false, $group))
+            . self::archive($past, false, $group)
+            . '</div>';
     }
 
     /**
@@ -130,9 +130,12 @@ final class View
         $colors = Events::placeColors();
         $html = '<div class="probenplan-kurz">';
         if ($rehearsal !== null) {
+            // " um 20 Uhr" only with a time of its own or the group's default
+            $time = Events::timeLabel(Events::displayTime($rehearsal, Events::groupsOf([$rehearsal])[(int)$rehearsal->id] ?? [], $group));
             $html .= '<p class="probenplan-singstunde">Die nächste Singstunde ist am '
                 . self::e(Events::sentenceDate((string)$rehearsal->datum)) . ' in '
-                . '<b>' . self::place((string)$rehearsal->ort, $colors) . '</b></p>';
+                . '<b>' . self::place((string)$rehearsal->ort, $colors) . '</b>'
+                . ($time === '' ? '' : ' um ' . self::e($time)) . '</p>';
         }
         if ($event !== null) {
             $time = Events::timeLabel((string)$event->uhrzeit);
@@ -157,7 +160,7 @@ final class View
         if ($group === null) {
             return self::unknownGroup('termine_kalender_' . $slug);
         }
-        return self::calendar((int)$group->id, (string)$group->slug);
+        return self::calendar((int)$group->id, (string)$group->slug, $group);
     }
 
     /**
@@ -176,7 +179,7 @@ final class View
      * @param int    $groupId Restrict to a group, or 0 for all
      * @param string $slug    Group id, so several calendars on one page get distinct anchors
      */
-    public static function calendar(int $groupId = 0, string $slug = ''): string
+    public static function calendar(int $groupId = 0, string $slug = '', ?object $context = null): string
     {
         $requested = (string)($_GET[self::MONTH_PARAM] ?? '');
         $month = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $requested) === 1 ? $requested : substr(Events::today(), 0, 7);
@@ -187,7 +190,9 @@ final class View
         }
 
         $byDay = [];
-        foreach (Events::ofMonth($month, $groupId) as $event) {
+        $monthEvents = Events::ofMonth($month, $groupId);
+        $groupsOf = Events::groupsOf($monthEvents);
+        foreach ($monthEvents as $event) {
             $byDay[(int)substr((string)$event->datum, 8, 2)][] = $event;
         }
 
@@ -217,9 +222,18 @@ final class View
             $html .= '<td' . ($date === $today ? ' class="termine-heute"' : '') . '><span class="termine-tag">' . $day . '</span>';
             foreach ($byDay[$day] ?? [] as $event) {
                 $label = (string)$event->titel !== '' ? (string)$event->titel : Events::TYPES[(string)$event->typ] ?? '';
-                $html .= '<div class="termine-eintrag termin-' . self::e((string)$event->typ) . '" title="'
-                    . self::e(implode(', ', array_filter([$label, Events::timeLabel((string)$event->uhrzeit), (string)$event->ort]))) . '">'
-                    . ((string)$event->uhrzeit === '' ? '' : '<span>' . self::e((string)$event->uhrzeit) . '</span> ') . self::e($label) . '</div>';
+                $time = Events::displayTime($event, $groupsOf[(int)$event->id] ?? [], $context);
+                $names = array_map(static fn(object $g): string => (string)$g->name, $groupsOf[(int)$event->id] ?? []);
+                // A <details> per entry: up to two lines in the cell, a tap
+                // or click opens all details - works without JavaScript
+                $html .= '<details class="termine-eintrag termin-' . self::e((string)$event->typ) . '">'
+                    . '<summary>' . ($time === '' ? '' : '<span>' . self::e($time) . '</span> ') . self::e($label) . '</summary>'
+                    . '<div class="termine-eintrag-info">'
+                    . '<strong>' . self::e($label) . '</strong>'
+                    . '<div>' . self::e(Events::longDate((string)$event->datum)) . ($time === '' ? '' : ', ' . self::timeText($time)) . '</div>'
+                    . ((string)$event->ort === '' ? '' : '<div>' . self::e((string)$event->ort) . '</div>')
+                    . ($names === [] ? '' : '<div class="termine-eintrag-gruppen">' . self::e(implode(', ', $names)) . '</div>')
+                    . '</div></details>';
             }
             $html .= '</td>';
         }
@@ -230,9 +244,9 @@ final class View
     }
 
     /** @param list<object> $events */
-    private static function table(array $events, bool $withGroups): string
+    private static function table(array $events, bool $withGroups, ?object $context = null): string
     {
-        $groups = $withGroups ? Events::groupsOf($events) : [];
+        $groups = Events::groupsOf($events);
         $colors = Events::placeColors();
 
         $html = '<div class="termine-tabelle"><table><thead><tr>'
@@ -246,7 +260,7 @@ final class View
             $html .= '<tr class="termin-' . self::e((string)$event->typ) . '">'
                 . '<td>' . self::e(Events::TYPES[(string)$event->typ] ?? '') . '</td>'
                 . '<td>' . self::e(Events::longDate((string)$event->datum)) . '</td>'
-                . '<td>' . ((string)$event->uhrzeit === '' ? '' : self::e((string)$event->uhrzeit) . ' Uhr') . '</td>'
+                . '<td>' . self::timeText(Events::displayTime($event, $groups[(int)$event->id] ?? [], $context)) . '</td>'
                 . '<td>' . self::place((string)$event->ort, $colors) . '</td>'
                 . '<td>' . self::e((string)$event->titel) . '</td>'
                 . ($withGroups ? '<td>' . self::e(implode(', ', $names)) . '</td>' : '')
@@ -254,6 +268,29 @@ final class View
         }
 
         return $html . '</tbody></table></div>';
+    }
+
+    /**
+     * Past entries, folded away under "Vergangene Termine (n)".
+     *
+     * @param list<object> $past
+     */
+    private static function archive(array $past, bool $withGroups, ?object $context = null): string
+    {
+        return $past === []
+            ? ''
+            : '<details class="termine-archiv"><summary>Vergangene Termine (' . count($past) . ')</summary>'
+                . self::table($past, $withGroups, $context) . '</details>';
+    }
+
+    private static function timeText(string $time): string
+    {
+        return $time === '' ? '' : self::e($time) . ' Uhr';
+    }
+
+    private static function timeDiv(string $time): string
+    {
+        return $time === '' ? '' : '<div class="termin-zeit">' . self::timeText($time) . '</div>';
     }
 
     /** @param list<object> $groups */

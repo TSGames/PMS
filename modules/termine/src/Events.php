@@ -219,12 +219,24 @@ final class Events
         return self::upcoming($groupId, 1, $type)[0] ?? null;
     }
 
-    /** @return list<object> Past entries, most recent first */
-    public static function past(int $limit): array
+    /**
+     * Past entries, most recent first.
+     *
+     * @param int $groupId Restrict to a group, as in upcoming(), or 0 for all
+     * @return list<object>
+     */
+    public static function past(int $limit, int $groupId = 0): array
     {
+        $params = ['today' => self::today()];
+        $where = 'e.datum < :today';
+        if ($groupId > 0) {
+            $where .= ' AND ' . self::groupCondition($groupId, $params);
+        }
+
         return Db::select(
-            'SELECT * FROM ' . Db::table(self::TABLE) . ' WHERE datum < :today ORDER BY datum DESC, uhrzeit DESC LIMIT ' . $limit,
-            ['today' => self::today()]
+            'SELECT e.* FROM ' . Db::table(self::TABLE) . ' e WHERE ' . $where
+            . ' ORDER BY e.datum DESC, e.uhrzeit DESC LIMIT ' . $limit,
+            $params
         );
     }
 
@@ -313,6 +325,27 @@ final class Events
     {
         $long = self::longDate($iso);
         return $long === '' ? '' : str_replace(', ', ', dem ', $long);
+    }
+
+    /**
+     * The time to show for an entry: its own, or for a rehearsal without one
+     * the default time of its groups ("probe_uhrzeit"), the context group
+     * first, then the others in display order.
+     *
+     * @param list<object> $groups The entry's groups
+     */
+    public static function displayTime(object $event, array $groups, ?object $context = null): string
+    {
+        if ((string)$event->uhrzeit !== '' || (string)$event->typ !== 'probe') {
+            return (string)$event->uhrzeit;
+        }
+        foreach ($context !== null ? [$context, ...$groups] : $groups as $group) {
+            $time = self::time((string)($group->probe_uhrzeit ?? ''));
+            if ($time !== '') {
+                return $time;
+            }
+        }
+        return '';
     }
 
     /** "16 Uhr" or "14:30 Uhr"; '' without a time. */

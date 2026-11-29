@@ -26,8 +26,12 @@ CREATE TABLE IF NOT EXISTS {prefix}mod_termine_group (
   slug TEXT NOT NULL UNIQUE,
   color TEXT NOT NULL DEFAULT '',
   sort INTEGER NOT NULL DEFAULT 1000,
-  events_from INTEGER NOT NULL DEFAULT 0
+  events_from INTEGER NOT NULL DEFAULT 0,
+  probe_uhrzeit TEXT NOT NULL DEFAULT ''
 );
+
+-- 1.3: default time for the group's rehearsals, used when an entry has none
+ALTER TABLE {prefix}mod_termine_group ADD COLUMN probe_uhrzeit TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS {prefix}mod_termine_event_group (
   event INTEGER NOT NULL,

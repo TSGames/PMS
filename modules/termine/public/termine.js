@@ -19,6 +19,31 @@
         });
     });
 
+    // Calendar entries: only one open at a time; a tap elsewhere or Escape closes it
+    function closeEntries(except) {
+        document.querySelectorAll('.termine-eintrag[open]').forEach(function (entry) {
+            if (entry !== except) {
+                entry.removeAttribute('open');
+            }
+        });
+    }
+    document.addEventListener('toggle', function (event) {
+        var entry = event.target;
+        if (entry.classList && entry.classList.contains('termine-eintrag') && entry.open) {
+            closeEntries(entry);
+        }
+    }, true);
+    document.addEventListener('click', function (event) {
+        if (!event.target.closest || !event.target.closest('.termine-eintrag')) {
+            closeEntries(null);
+        }
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            closeEntries(null);
+        }
+    });
+
     window.addEventListener('afterprint', function () {
         document.documentElement.classList.remove('termine-print');
     });

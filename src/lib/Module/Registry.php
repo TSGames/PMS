@@ -183,9 +183,18 @@ final class Registry
 
         foreach (explode(';', $sql) as $statement) {
             $statement = trim($statement);
-            if ($statement !== '' && !Db::execute($statement)) {
-                return false;
+            if ($statement === '' || Db::execute($statement)) {
+                continue;
             }
+            // SQLite has no "ADD COLUMN IF NOT EXISTS": a column added in a
+            // later version fails with "duplicate column name" on every run
+            // after the first, and on fresh installs whose CREATE TABLE
+            // already has it. That is the expected, repeatable outcome.
+            if (preg_match('/^ALTER\s+TABLE\s+\S+\s+ADD\s+COLUMN\b/i', $statement) === 1
+                && str_contains(Db::lastError(), 'duplicate column name')) {
+                continue;
+            }
+            return false;
         }
         return true;
     }

@@ -53,6 +53,10 @@ entstehen, und optional eine Farbe. Unter „Veranstaltungen von“ lässt sich
 eine andere Gruppe wählen: Deren Veranstaltungen (nicht ihre Proben)
 erscheinen dann zusätzlich in Liste, Kalender und Kurzfassung der Gruppe.
 
+Unter „Uhrzeit der Singstunden“ bekommt eine Gruppe eine Standard-Uhrzeit:
+Proben ohne eigene Uhrzeit zeigen dann diese, auch in der Kurzfassung
+(„… in Wernshausen um 20 Uhr“).
+
 **Orte** unter „Orte“ erscheinen als Vorschlag im Formular; ein Ort mit
 Farbe erscheint auf der Website in dieser Farbe (etwa Wernshausen rot,
 Möckers blau).
@@ -63,8 +67,8 @@ Möckers blau).
 | `#termine_naechste#` | die nächste Probe und die nächste Veranstaltung aller Gruppen |
 | `#termine_liste#` | kommende Termine als Tabelle, vergangene eingeklappt darunter |
 | `#termine_kalender#` | einen Monat als Kalender, mit Verweisen auf die Nachbarmonate |
-| `#termine_<kennung>#` | die kommenden Termine einer Gruppe |
-| `#termine_kalender_<kennung>#` | der Kalender einer Gruppe |
+| `#termine_<kennung>#` | die kommenden Termine einer Gruppe, vergangene eingeklappt darunter |
+| `#termine_kalender_<kennung>#` | der Kalender einer Gruppe; Einträge zeigen bis zu zwei Zeilen, Antippen öffnet alle Angaben |
 | `#probenplan_<kennung>#` | zwei Sätze: nächste Singstunde und nächster Termin einer Gruppe |
 
 Mit den Kennungen `chor` und `bergfreunde` ersetzen `#probenplan_chor#`

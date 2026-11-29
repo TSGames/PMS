@@ -217,9 +217,9 @@ final class Backend extends Controller
             ['name' => 'typ']
         )
             . Form::field('Datum', Html::input('datum', $event !== null ? (string)$event->datum : '', ['id' => 'datum', 'type' => 'date']), ['name' => 'datum', 'required' => true])
-            . Form::field('Uhrzeit', Html::input('uhrzeit', $event !== null ? (string)$event->uhrzeit : '20:00', ['id' => 'uhrzeit', 'type' => 'time']), [
+            . Form::field('Uhrzeit', Html::input('uhrzeit', $event !== null ? (string)$event->uhrzeit : '', ['id' => 'uhrzeit', 'type' => 'time']), [
                 'name' => 'uhrzeit',
-                'hint' => 'Darf leer bleiben.',
+                'hint' => 'Darf leer bleiben; Proben zeigen dann die Uhrzeit der Singstunden ihrer Gruppe.',
             ])
             . Form::field('Ort', Html::input('ort', $event !== null ? (string)$event->ort : '', ['id' => 'ort', 'list' => 'orte', 'maxlength' => 120, 'autocomplete' => 'off']) . $places, [
                 'name' => 'ort',
@@ -345,6 +345,7 @@ final class Backend extends Controller
         $slug = Request::string('slug');
         $slug = $slug === '' ? Events::slugFor($name) : $slug;
         $eventsFrom = Request::int('events_from');
+        $defaultTime = Request::string('probe_uhrzeit');
 
         $data = [
             'name' => $name,
@@ -352,9 +353,13 @@ final class Backend extends Controller
             'color' => Events::color(Request::string('color')),
             'sort' => Request::int('sort', 1000),
             'events_from' => $eventsFrom !== $id && Events::group($eventsFrom) !== null ? $eventsFrom : 0,
+            'probe_uhrzeit' => Events::time($defaultTime),
         ];
         $entered = (object)($data + ['id' => $id]);
 
+        if ($defaultTime !== '' && $data['probe_uhrzeit'] === '') {
+            Errors::add('probe_uhrzeit', 'Bitte geben Sie die Uhrzeit als Stunde und Minute an.');
+        }
         if ($name === '') {
             Errors::add('name', 'Bitte geben Sie einen Namen an.');
         }
@@ -397,6 +402,10 @@ final class Backend extends Controller
                 'name' => 'color',
                 'hint' => 'Kennzeichnet die Gruppe bei den nächsten Terminen.',
             ])
+            . Form::field('Uhrzeit der Singstunden', Html::input('probe_uhrzeit', $group !== null ? (string)($group->probe_uhrzeit ?? '') : '', ['id' => 'probe_uhrzeit', 'type' => 'time']), [
+                'name' => 'probe_uhrzeit',
+                'hint' => 'Gilt für Proben dieser Gruppe ohne eigene Uhrzeit. Leer lassen, wenn es keine feste Zeit gibt.',
+            ])
             . Form::field('Veranstaltungen von', Html::select('events_from', $others, $group !== null ? (int)$group->events_from : 0, ['id' => 'events_from']), [
                 'name' => 'events_from',
                 'hint' => 'Die Veranstaltungen dieser Gruppe erscheinen zusätzlich in Liste, Kalender und Kurzfassung - ihre Proben nicht.',
@@ -418,12 +427,14 @@ final class Backend extends Controller
         $rows = [];
         foreach (Events::groups() as $group) {
             $from = Events::group((int)$group->events_from);
+            $time = (string)($group->probe_uhrzeit ?? '');
             $rows[] = [
                 ((string)$group->color === '' ? '' : '<span class="member-color" style="background:' . Html::e((string)$group->color) . '"></span> ')
                     . Html::e((string)$group->name),
                 '<code>#probenplan_' . Html::e((string)$group->slug) . '#</code><br><code>#termine_' . Html::e((string)$group->slug) . '#</code>'
                     . '<br><code>#termine_kalender_' . Html::e((string)$group->slug) . '#</code>',
                 $from === null ? '' : Html::e((string)$from->name),
+                $time === '' ? '' : Html::e($time) . ' Uhr',
                 (string)(int)$group->sort,
                 Components::actions(
                     Components::action('edit', $this->url(['edit_group' => (int)$group->id]), 'Bearbeiten'),
@@ -443,6 +454,7 @@ final class Backend extends Controller
                     ['label' => 'Name', 'class' => 'cell-title'],
                     ['label' => 'Platzhalter'],
                     ['label' => 'Veranstaltungen von'],
+                    ['label' => 'Singstunden'],
                     ['label' => 'Sortierung'],
                     ['label' => 'Aktionen', 'class' => 'cell-actions'],
                 ],

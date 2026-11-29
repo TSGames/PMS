@@ -316,6 +316,46 @@ test('Termine: Liste, Kalender und Kurzfassung erben die Veranstaltungen der Elt
   await expectNoPhpError(page);
 });
 
+test('Termine: Standard-Uhrzeit der Gruppe und Kalendereinträge zum Antippen', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  await page.goto('admin/modul/termine?new_group=yes');
+  await page.fill('#name', 'Chorgemeinschaft');
+  await page.fill('#slug', 'chor');
+  await page.fill('#probe_uhrzeit', '19:30');
+  await submit(page, 'input[name="group"]');
+  await expect(page.locator('table.data-table')).toContainText('19:30 Uhr');
+
+  const tag = inDays(1);
+  exec(`INSERT INTO mod_termine_event (id, typ, datum, uhrzeit, ort, titel) VALUES
+    (1, 'probe', '${tag}', '', 'Wernshausen', ''),
+    (2, 'veranstaltung', '${tag}', '16:00', 'Stadtkirche', 'Ein sehr langer Titel für ein Konzert mit vielen Worten'),
+    (3, 'veranstaltung', '${inDays(-30)}', '18:00', '', 'Vergangenes Konzert')`);
+  exec("INSERT INTO mod_termine_event_group (event, grp) SELECT id, (SELECT id FROM mod_termine_group) FROM mod_termine_event");
+  exec("UPDATE item SET content = '#probenplan_chor##termine_chor##termine_kalender_chor#' WHERE id = 2");
+
+  await page.goto(`index.php?item=2&termine_monat=${tag.slice(0, 7)}`);
+  // Probe ohne eigene Uhrzeit: die der Gruppe
+  await expect(page.locator('.probenplan-singstunde')).toContainText('in Wernshausen um 19:30 Uhr');
+  await expect(page.locator('.mod-termine tbody tr').first()).toContainText('19:30 Uhr');
+
+  // Die Liste der Gruppe zeigt vergangene Termine eingeklappt darunter
+  const archiv = page.locator('.mod-termine .termine-archiv');
+  await expect(archiv.locator('summary')).toHaveText('Vergangene Termine (1)');
+  await expect(archiv.locator('tbody')).toBeHidden();
+  await archiv.locator('summary').click();
+  await expect(archiv.locator('tbody')).toContainText('Vergangenes Konzert');
+
+  // Kalender: Antippen öffnet die vollständigen Angaben, nur einer bleibt offen
+  const konzert = page.locator('.termine-eintrag', { hasText: 'Ein sehr langer Titel' });
+  await konzert.locator('summary').click();
+  await expect(konzert.locator('.termine-eintrag-info')).toContainText('Stadtkirche');
+  await expect(konzert.locator('.termine-eintrag-info')).toContainText('16:00 Uhr');
+  await page.locator('.termine-eintrag', { hasText: '19:30' }).locator('summary').click();
+  await expect(page.locator('.termine-eintrag[open]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.termine-eintrag[open]')).toHaveCount(0);
+});
+
 test('Termine: duplizieren ohne Sicherheitstoken wird abgewiesen', async ({ page }) => {
   await enableModule(page, 'Termine');
   exec(`INSERT INTO mod_termine_event (typ, datum, uhrzeit, ort) VALUES ('probe', '${inDays(2)}', '20:00', 'Möckers')`);
@@ -429,12 +469,17 @@ test('Termine: Daten der Version 1.0 werden zu Gruppen', async ({ page }) => {
   exec(`CREATE TABLE mod_termine_event (id INTEGER PRIMARY KEY AUTOINCREMENT, typ TEXT NOT NULL DEFAULT 'probe',
     datum TEXT NOT NULL, uhrzeit TEXT NOT NULL DEFAULT '20:00', ort TEXT NOT NULL DEFAULT '', titel TEXT NOT NULL DEFAULT '',
     chor INTEGER NOT NULL DEFAULT 1, bergfreunde INTEGER NOT NULL DEFAULT 0)`);
+  // Gruppentabelle wie in 1.1/1.2, noch ohne die Spalte probe_uhrzeit
+  exec(`CREATE TABLE mod_termine_group (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
+    color TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 1000, events_from INTEGER NOT NULL DEFAULT 0)`);
   exec(`INSERT INTO mod_termine_event (typ, datum, ort, chor, bergfreunde) VALUES
     ('probe', '${inDays(2)}', 'Wernshausen', 1, 0), ('probe', '${inDays(3)}', 'Schmalkalden', 0, 1), ('probe', '${inDays(4)}', 'Möckers', 1, 1)`);
 
   await enableModule(page, 'Termine');
 
   expect(sql("SELECT group_concat(slug) FROM (SELECT slug FROM mod_termine_group ORDER BY sort)")).toBe('chor,bergfreunde');
+  // Die Spalte der Version 1.3 ist nachgezogen
+  expect(sql("SELECT COUNT(*) FROM pragma_table_info('mod_termine_group') WHERE name = 'probe_uhrzeit'")).toBe('1');
   expect(sql("SELECT COUNT(*) FROM mod_termine_event_group l JOIN mod_termine_group g ON g.id = l.grp WHERE g.slug = 'chor'")).toBe('2');
   expect(sql("SELECT COUNT(*) FROM mod_termine_event_group l JOIN mod_termine_group g ON g.id = l.grp WHERE g.slug = 'bergfreunde'")).toBe('2');
 

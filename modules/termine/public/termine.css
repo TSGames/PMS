@@ -73,9 +73,47 @@
 .termine-kalender td.termine-tag-leer { background: #f7f7f7; }
 .termine-kalender td.termine-heute { background: #eaf2fb; border-color: #3498db; }
 .termine-tag { display: block; font-weight: 700; color: #555; margin-bottom: 2px; }
-.termine-eintrag { margin-top: 2px; padding: 2px 4px; border-radius: 3px; background: #e8f4f8; color: #1b4f72; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.termine-kalender td { position: relative; }
+.termine-eintrag { margin-top: 2px; padding: 2px 4px; border-radius: 3px; background: #e8f4f8; color: #1b4f72; }
 .termine-eintrag.termin-veranstaltung { background: #fdeef0; color: #922b21; }
-.termine-eintrag span { font-weight: 700; }
+/* Up to two lines in the cell; the whole text is one tap away */
+.termine-eintrag summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    /* No padding here: it would sit inside the clipped box and show a strip of a third line */
+    line-height: 1.25;
+    cursor: pointer;
+    list-style: none;
+    overflow-wrap: anywhere;
+}
+.termine-eintrag summary::-webkit-details-marker { display: none; }
+.termine-eintrag summary span { font-weight: 700; }
+.termine-eintrag[open] { outline: 2px solid currentColor; outline-offset: -2px; }
+/* The details float above the calendar instead of widening the cell */
+.termine-eintrag-info {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    top: 100%;
+    width: max-content;
+    max-width: min(260px, 80vw);
+    padding: 8px 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: #fff;
+    color: #222;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    font-size: 0.95em;
+    line-height: 1.35;
+    text-align: left;
+}
+.termine-eintrag-info strong { display: block; margin-bottom: 2px; }
+.termine-eintrag-gruppen { color: #666; font-size: 0.9em; margin-top: 2px; }
+/* Last columns open towards the left, so the box stays on the page */
+.termine-kalender td:nth-child(n+5) .termine-eintrag-info { left: auto; right: 0; }
 
 /* Summary sentences (#probenplan_<group>#) */
 .probenplan-kurz p { margin: 0 0 8px; }
