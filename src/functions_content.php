@@ -565,8 +565,14 @@
 							$content=str_replace($search,$replace,$content);
 						}
 					}
-					// Placeholders of the enabled modules (#mitglieder# etc.)
-					$content=\Pms\Module\Registry::replacePlaceholders((string)$content);
+					// Placeholders of the enabled modules (#mitglieder# etc.). Only
+					// for strings and without a cast: a cast would type $content as
+					// string, and Psalm then flags the old docblock below, which does
+					// not mention the array returned when $return is set.
+					if(is_string($content))
+						{
+						$content=\Pms\Module\Registry::replacePlaceholders($content);
+					}
 					if($return) return array($content,$dyn);
 					return $content;
 				}
