@@ -15,6 +15,10 @@ namespace Pms\Module;
  *         'icon' => 'users',               // icon from View\Icons
  *         'controller' => Backend::class,  // backend area, optional
  *         'placeholders' => ['#mitglieder#' => [View::class, 'all']],
+ *         // A placeholder with a variable part: "#probenplan_chor#" calls
+ *         // View::summary('chor'). A method returning null leaves the
+ *         // placeholder as it is (for example an unknown group).
+ *         'placeholder_patterns' => ['probenplan_' => [View::class, 'summary']],
  *         'styles' => ['mitglieder.css'],  // from public/, for the website
  *         'scripts' => [],
  *     ];
@@ -26,6 +30,7 @@ final class Manifest
 {
     /**
      * @param array<string, array{0: string, 1: string}> $placeholders
+     * @param array<string, array{0: string, 1: string}> $placeholderPatterns prefix => target
      * @param list<string> $styles
      * @param list<string> $scripts
      */
@@ -38,6 +43,7 @@ final class Manifest
         public readonly string $directory,
         public readonly string $controller,
         public readonly array $placeholders,
+        public readonly array $placeholderPatterns,
         public readonly array $styles,
         public readonly array $scripts,
     ) {
@@ -77,6 +83,18 @@ final class Manifest
             }
         }
 
+        $patterns = [];
+        foreach ((array)($data['placeholder_patterns'] ?? []) as $prefix => $target) {
+            if (
+                is_string($prefix) && preg_match('/^[a-z][a-z0-9_]*_$/', $prefix) === 1
+                && is_array($target) && count($target) === 2
+                && is_string($target[0]) && is_string($target[1])
+                && str_starts_with($target[0], $namespace)
+            ) {
+                $patterns[$prefix] = [$target[0], $target[1]];
+            }
+        }
+
         return new self(
             $id,
             (string)($data['name'] ?? $id),
@@ -86,6 +104,7 @@ final class Manifest
             $directory,
             $controller,
             $placeholders,
+            $patterns,
             self::assetNames($data['styles'] ?? [], 'css'),
             self::assetNames($data['scripts'] ?? [], 'js'),
         );

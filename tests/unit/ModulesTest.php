@@ -128,7 +128,7 @@ final class ModulesTest extends TestCase
     {
         $directory = $this->target . '/fremd';
         mkdir($directory, 0755, true);
-        file_put_contents($directory . '/module.php', "<?php return ['id' => 'fremd', 'controller' => 'Pms\\\\Backend\\\\Controller\\\\ConfigController', 'placeholders' => ['#x#' => ['Pms\\\\Support\\\\Auth', 'userName'], '#fremd#' => ['Pms\\\\Modules\\\\Fremd\\\\View', 'all'], 'bad' => ['Pms\\\\Modules\\\\Fremd\\\\View', 'all']], 'styles' => ['ok.css', '../x.css', 'x.php']];");
+        file_put_contents($directory . '/module.php', "<?php return ['id' => 'fremd', 'controller' => 'Pms\\\\Backend\\\\Controller\\\\ConfigController', 'placeholders' => ['#x#' => ['Pms\\\\Support\\\\Auth', 'userName'], '#fremd#' => ['Pms\\\\Modules\\\\Fremd\\\\View', 'all'], 'bad' => ['Pms\\\\Modules\\\\Fremd\\\\View', 'all']], 'placeholder_patterns' => ['fremd_' => ['Pms\\\\Modules\\\\Fremd\\\\View', 'one'], 'auth_' => ['Pms\\\\Support\\\\Auth', 'userName'], 'Bad' => ['Pms\\\\Modules\\\\Fremd\\\\View', 'one']], 'styles' => ['ok.css', '../x.css', 'x.php']];");
 
         $manifest = Manifest::load($directory);
 
@@ -136,6 +136,7 @@ final class ModulesTest extends TestCase
         self::assertSame('', $manifest->controller);
         self::assertSame(['#fremd#'], array_keys($manifest->placeholders));
         self::assertSame(['ok.css'], $manifest->styles);
+        self::assertSame(['fremd_'], array_keys($manifest->placeholderPatterns));
     }
 
     public function testTheMemberVariableFormatIsParsed(): void

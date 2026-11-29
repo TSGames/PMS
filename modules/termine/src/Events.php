@@ -5,7 +5,7 @@ namespace Pms\Modules\Termine;
 use Pms\Data\Db;
 
 /**
- * Data access and date helpers for rehearsals and events.
+ * Data access and date helpers for rehearsals, events, groups and places.
  *
  * All dates are calendar dates in Europe/Berlin; an entry counts as
  * upcoming for the whole of its day.
@@ -13,14 +13,14 @@ use Pms\Data\Db;
 final class Events
 {
     public const TABLE = 'mod_termine_event';
+    public const GROUP = 'mod_termine_group';
+    public const LINK = 'mod_termine_event_group';
+    public const PLACE = 'mod_termine_place';
 
     public const TYPES = ['probe' => 'Probe', 'veranstaltung' => 'Veranstaltung'];
 
-    /** Column => label of the groups an entry can concern. */
-    public const GROUPS = ['chor' => 'Chorgemeinschaft', 'bergfreunde' => 'Bergfreunde'];
-
-    /** Places offered before any entry exists. */
-    private const DEFAULT_PLACES = ['Wernshausen', 'Schmalkalden', 'Möckers'];
+    /** Group ids that would clash with the fixed placeholders #termine_naechste# etc. */
+    public const RESERVED_SLUGS = ['naechste', 'liste', 'kalender'];
 
     private const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 
@@ -28,6 +28,9 @@ final class Events
         1 => 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
         'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember',
     ];
+
+    /** @var list<object>|null */
+    private static ?array $groups = null;
 
     public static function timezone(): \DateTimeZone
     {
@@ -47,21 +50,145 @@ final class Events
             : null;
     }
 
+    // -----------------------------------------------------------------
+    // Groups
+    // -----------------------------------------------------------------
+
+    /** @return list<object> All groups in display order */
+    public static function groups(): array
+    {
+        return self::$groups ??= Db::select('SELECT * FROM ' . Db::table(self::GROUP) . ' ORDER BY sort, name');
+    }
+
+    /** Forgets the cached groups after a change. */
+    public static function forgetGroups(): void
+    {
+        self::$groups = null;
+    }
+
+    public static function group(int $id): ?object
+    {
+        foreach (self::groups() as $group) {
+            if ((int)$group->id === $id) {
+                return $group;
+            }
+        }
+        return null;
+    }
+
+    public static function groupBySlug(string $slug): ?object
+    {
+        foreach (self::groups() as $group) {
+            if ((string)$group->slug === $slug) {
+                return $group;
+            }
+        }
+        return null;
+    }
+
+    /** "Sängerkranz Möckers" => "saengerkranz_moeckers" */
+    public static function slugFor(string $name): string
+    {
+        $slug = strtr(mb_strtolower(trim($name)), ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']);
+        return trim((string)preg_replace('/[^a-z0-9]+/', '_', $slug), '_');
+    }
+
+    public static function validSlug(string $slug): bool
+    {
+        return preg_match('/^[a-z0-9][a-z0-9_]{0,40}$/', $slug) === 1 && !in_array($slug, self::RESERVED_SLUGS, true);
+    }
+
+    /** A colour as #rrggbb, or ''. */
+    public static function color(string $value): string
+    {
+        return preg_match('/^#[0-9a-fA-F]{6}$/', $value) === 1 ? strtolower($value) : '';
+    }
+
+    /**
+     * The groups of several entries at once.
+     *
+     * @param list<object> $events
+     * @return array<int, list<object>> event id => groups in display order
+     */
+    public static function groupsOf(array $events): array
+    {
+        $ids = array_map(static fn(object $event): int => (int)$event->id, $events);
+        $result = array_fill_keys($ids, []);
+        if ($ids === []) {
+            return $result;
+        }
+
+        $links = [];
+        foreach (Db::select('SELECT event, grp FROM ' . Db::table(self::LINK) . ' WHERE event IN (' . implode(',', $ids) . ')') as $row) {
+            $links[(int)$row->event][(int)$row->grp] = true;
+        }
+        foreach (self::groups() as $group) {
+            foreach ($ids as $id) {
+                if (isset($links[$id][(int)$group->id])) {
+                    $result[$id][] = $group;
+                }
+            }
+        }
+        return $result;
+    }
+
+    /** @return list<int> */
+    public static function groupIdsOf(int $eventId): array
+    {
+        return array_map(
+            static fn(object $row): int => (int)$row->grp,
+            Db::select('SELECT grp FROM ' . Db::table(self::LINK) . ' WHERE event = :event', ['event' => $eventId])
+        );
+    }
+
+    /** @param list<int> $groupIds */
+    public static function setGroups(int $eventId, array $groupIds): void
+    {
+        Db::execute('DELETE FROM ' . Db::table(self::LINK) . ' WHERE event = :event', ['event' => $eventId]);
+        foreach (array_unique($groupIds) as $groupId) {
+            if (self::group($groupId) !== null) {
+                Db::execute(
+                    'INSERT OR IGNORE INTO ' . Db::table(self::LINK) . ' (event, grp) VALUES (:event, :grp)',
+                    ['event' => $eventId, 'grp' => $groupId]
+                );
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Entries
+    // -----------------------------------------------------------------
+
     /**
      * Entries from today on, soonest first.
      *
-     * @param string $group Column of a group to restrict to, or ''
+     * @param int $groupId Restrict to a group, or 0 for all
      * @return list<object>
      */
-    public static function upcoming(string $group = '', int $limit = 0): array
+    public static function upcoming(int $groupId = 0, int $limit = 0, string $type = ''): array
     {
-        $where = 'datum >= :today' . (isset(self::GROUPS[$group]) ? ' AND ' . $group . ' = 1' : '');
+        $params = ['today' => self::today()];
+        $where = 'e.datum >= :today';
+        if ($groupId > 0) {
+            $where .= ' AND EXISTS (SELECT 1 FROM ' . Db::table(self::LINK) . ' l WHERE l.event = e.id AND l.grp = :grp)';
+            $params['grp'] = $groupId;
+        }
+        if (isset(self::TYPES[$type])) {
+            $where .= ' AND e.typ = :typ';
+            $params['typ'] = $type;
+        }
 
         return Db::select(
-            'SELECT * FROM ' . Db::table(self::TABLE) . ' WHERE ' . $where . ' ORDER BY datum, uhrzeit, id'
+            'SELECT e.* FROM ' . Db::table(self::TABLE) . ' e WHERE ' . $where . ' ORDER BY e.datum, e.uhrzeit, e.id'
             . ($limit > 0 ? ' LIMIT ' . $limit : ''),
-            ['today' => self::today()]
+            $params
         );
+    }
+
+    /** The first upcoming entry of a type for a group, or null. */
+    public static function nextOf(string $type, int $groupId): ?object
+    {
+        return self::upcoming($groupId, 1, $type)[0] ?? null;
     }
 
     /** @return list<object> Past entries, most recent first */
@@ -82,10 +209,20 @@ final class Events
         );
     }
 
-    /** @return list<string> Places for the suggestion list: the defaults plus every place used so far */
+    // -----------------------------------------------------------------
+    // Places
+    // -----------------------------------------------------------------
+
+    /** @return list<object> Maintained places */
+    public static function placeList(): array
+    {
+        return Db::select('SELECT * FROM ' . Db::table(self::PLACE) . ' ORDER BY name');
+    }
+
+    /** @return list<string> Places for the suggestion list: maintained ones plus every place used so far */
     public static function places(): array
     {
-        $places = self::DEFAULT_PLACES;
+        $places = array_map(static fn(object $place): string => (string)$place->name, self::placeList());
         foreach (Db::select('SELECT DISTINCT ort FROM ' . Db::table(self::TABLE) . " WHERE ort != '' ORDER BY ort") as $row) {
             if (!in_array((string)$row->ort, $places, true)) {
                 $places[] = (string)$row->ort;
@@ -93,6 +230,22 @@ final class Events
         }
         return $places;
     }
+
+    /** @return array<string, string> lower-case place name => colour */
+    public static function placeColors(): array
+    {
+        $colors = [];
+        foreach (self::placeList() as $place) {
+            if (self::color((string)$place->color) !== '') {
+                $colors[mb_strtolower((string)$place->name)] = (string)$place->color;
+            }
+        }
+        return $colors;
+    }
+
+    // -----------------------------------------------------------------
+    // Formatting
+    // -----------------------------------------------------------------
 
     /** A real ISO date, or ''. */
     public static function isoDate(string $value): string
@@ -130,38 +283,5 @@ final class Events
             return '';
         }
         return (str_ends_with($time, ':00') ? (string)(int)substr($time, 0, 2) : $time) . ' Uhr';
-    }
-
-    /** CSS class for a place, so a template can colour places: "termin-ort-moeckers". */
-    public static function placeClass(string $place): string
-    {
-        $slug = strtr(mb_strtolower(trim($place)), ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']);
-        $slug = trim((string)preg_replace('/[^a-z0-9]+/', '-', $slug), '-');
-        return 'termin-ort termin-ort-' . ($slug === '' ? 'leer' : $slug);
-    }
-
-    /** The first upcoming entry of a type for a group, or null. */
-    public static function nextOf(string $type, string $group): ?object
-    {
-        if (!isset(self::TYPES[$type]) || !isset(self::GROUPS[$group])) {
-            return null;
-        }
-        return Db::first(
-            'SELECT * FROM ' . Db::table(self::TABLE) . ' WHERE typ = :typ AND ' . $group . ' = 1 AND datum >= :today'
-            . ' ORDER BY datum, uhrzeit, id LIMIT 1',
-            ['typ' => $type, 'today' => self::today()]
-        );
-    }
-
-    /** Labels of the groups an entry concerns. @return list<string> */
-    public static function groupLabels(object $event): array
-    {
-        $labels = [];
-        foreach (self::GROUPS as $column => $label) {
-            if ((int)$event->$column === 1) {
-                $labels[] = $label;
-            }
-        }
-        return $labels;
     }
 }

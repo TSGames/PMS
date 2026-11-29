@@ -14,14 +14,15 @@ use Pms\Support\Listing;
 use Pms\Support\Request;
 
 /**
- * Backend area of the schedule module: create, edit, duplicate and delete
- * rehearsals and events.
+ * Backend area of the schedule module: entries, groups, places, import.
  *
  * Follows the pattern of every backend controller (process input, ask
  * before deleting, render); see src/backend/README.md.
  */
 final class Backend extends Controller
 {
+    private const TABS = ['events' => 'Termine', 'groups' => 'Gruppen', 'places' => 'Orte', 'import' => 'Altdaten übernehmen'];
+
     #[\Override]
     public function action(): string
     {
@@ -32,21 +33,28 @@ final class Backend extends Controller
     public function handle(): string
     {
         if (Request::submitted('event')) {
-            $entered = $this->save();
+            $entered = $this->saveEvent();
             if ($entered !== null) {
-                return $this->form($entered);
+                return $this->eventForm($entered);
             }
         }
-
-        $confirmed = $this->confirmedDeleteId();
-        if ($confirmed > 0) {
-            Db::delete(Events::TABLE, $confirmed);
-            Flash::success('Termin gelöscht.');
-            $this->redirect();
+        if (Request::submitted('group')) {
+            $entered = $this->saveGroup();
+            if ($entered !== null) {
+                return $this->groupForm($entered);
+            }
         }
-
+        if (Request::submitted('place')) {
+            $entered = $this->savePlace();
+            if ($entered !== null) {
+                return $this->placeForm($entered);
+            }
+        }
         if (Request::submitted('legacy_import')) {
             $this->runImport();
+        }
+        if (Request::submitted('confirm_delete') && $this->checkToken()) {
+            $this->delete(Request::string('delete_kind'), Request::int('delete_id'));
         }
 
         $duplicate = Request::queryInt('duplicate');
@@ -54,20 +62,43 @@ final class Backend extends Controller
             $this->duplicate($duplicate);
         }
 
-        $delete = Request::queryInt('delete');
-        if ($delete > 0 && ($event = Events::find($delete)) !== null) {
-            return $this->confirmDelete($delete, 'Termin löschen: ' . $this->describe($event));
+        // Confirmation pages
+        if (($id = Request::queryInt('delete')) > 0 && ($event = Events::find($id)) !== null) {
+            return $this->confirm('event', $id, 'Termin löschen: ' . $this->describe($event));
+        }
+        if (($id = Request::queryInt('delete_group')) > 0 && ($group = Events::group($id)) !== null) {
+            return $this->confirm('group', $id, 'Gruppe löschen: ' . $group->name,
+                'Die Termine bleiben erhalten, gehören dann aber nicht mehr zu dieser Gruppe. Ihre Platzhalter erscheinen als Text.');
+        }
+        if (($id = Request::queryInt('delete_place')) > 0 && ($place = $this->findPlace($id)) !== null) {
+            return $this->confirm('place', $id, 'Ort löschen: ' . $place->name, 'Termine an diesem Ort behalten ihn; er verliert nur seine Farbe.');
         }
 
+        // Forms
         if (Request::queryInt('edit') > 0 || Request::string('new') !== '') {
-            return $this->form(Events::find(Request::queryInt('edit')));
+            return $this->eventForm(Events::find(Request::queryInt('edit')));
+        }
+        if (Request::queryInt('edit_group') > 0 || Request::string('new_group') !== '') {
+            return $this->groupForm(Events::group(Request::queryInt('edit_group')));
+        }
+        if (Request::queryInt('edit_place') > 0 || Request::string('new_place') !== '') {
+            return $this->placeForm($this->findPlace(Request::queryInt('edit_place')));
         }
 
-        return Request::string('tab') === 'import' ? $this->importOverview() : $this->overview();
+        return match (Request::string('tab')) {
+            'groups' => $this->groupsOverview(),
+            'places' => $this->placesOverview(),
+            'import' => $this->importOverview(),
+            default => $this->eventsOverview(),
+        };
     }
 
+    // -----------------------------------------------------------------
+    // Entries
+    // -----------------------------------------------------------------
+
     /** @return object|null The entered values if nothing was saved */
-    private function save(): ?object
+    private function saveEvent(): ?object
     {
         if (!$this->checkToken()) {
             return null;
@@ -77,6 +108,7 @@ final class Backend extends Controller
         $type = Request::string('typ');
         $date = Request::string('datum');
         $time = Request::string('uhrzeit');
+        $groups = array_values(array_filter(Request::intList('groups'), static fn(int $g): bool => Events::group($g) !== null));
 
         $data = [
             'typ' => isset(Events::TYPES[$type]) ? $type : 'probe',
@@ -85,10 +117,8 @@ final class Backend extends Controller
             'ort' => Request::string('ort'),
             // Only events carry a title
             'titel' => $type === 'veranstaltung' ? Request::string('titel') : '',
-            'chor' => Request::checkbox('chor'),
-            'bergfreunde' => Request::checkbox('bergfreunde'),
         ];
-        $entered = (object)(['id' => $id, 'datum' => $date, 'uhrzeit' => $time] + $data);
+        $entered = (object)(['id' => $id, 'datum' => $date, 'uhrzeit' => $time, 'groups' => $groups] + $data);
 
         if (!isset(Events::TYPES[$type])) {
             Errors::add('typ', 'Bitte wählen Sie Probe oder Veranstaltung.');
@@ -114,12 +144,19 @@ final class Backend extends Controller
             return $entered;
         }
 
-        $saved = $id > 0 ? Db::update(Events::TABLE, $id, $data) : Db::insert(Events::TABLE, $data) > 0;
+        if ($id > 0) {
+            $saved = Db::update(Events::TABLE, $id, $data);
+        } else {
+            // Columns of version 1.0, see schema.sql
+            $id = Db::insert(Events::TABLE, $data + ['chor' => 0, 'bergfreunde' => 0]);
+            $saved = $id > 0;
+        }
         if (!$saved) {
             Flash::error('Der Termin konnte nicht gespeichert werden.');
             return $entered;
         }
 
+        Events::setGroups($id, $groups);
         Flash::success('Termin gespeichert.');
         $this->redirect();
     }
@@ -138,9 +175,13 @@ final class Backend extends Controller
         unset($data['id']);
         $data['datum'] = $date === false ? (string)$event->datum : $date->modify('+7 days')->format('Y-m-d');
 
-        Db::insert(Events::TABLE, $data) > 0
-            ? Flash::success('Termin dupliziert auf ' . Events::longDate($data['datum']) . '.')
-            : Flash::error('Der Termin konnte nicht dupliziert werden.');
+        $newId = Db::insert(Events::TABLE, $data);
+        if ($newId > 0) {
+            Events::setGroups($newId, Events::groupIdsOf($id));
+            Flash::success('Termin dupliziert auf ' . Events::longDate($data['datum']) . '.');
+        } else {
+            Flash::error('Der Termin konnte nicht dupliziert werden.');
+        }
         $this->redirect();
     }
 
@@ -150,10 +191,19 @@ final class Backend extends Controller
             . ((string)$event->titel === '' ? '' : ' (' . $event->titel . ')');
     }
 
-    private function form(?object $event): string
+    private function eventForm(?object $event): string
     {
         $isEdit = $event !== null && (int)$event->id > 0;
         $type = $event !== null && isset(Events::TYPES[(string)$event->typ]) ? (string)$event->typ : 'probe';
+        $groups = Events::groups();
+
+        // New entries belong to every group if there is only one
+        $selected = match (true) {
+            $event !== null && isset($event->groups) => $event->groups,
+            $isEdit => Events::groupIdsOf((int)$event->id),
+            count($groups) === 1 => [(int)$groups[0]->id],
+            default => [],
+        };
 
         $places = '<datalist id="orte">';
         foreach (Events::places() as $place) {
@@ -178,9 +228,19 @@ final class Backend extends Controller
             // Shown for events only; the server drops the title of a rehearsal
             . '<div x-show="typ === \'veranstaltung\'">'
             . Form::field('Titel', Html::input('titel', $event !== null ? (string)$event->titel : '', ['id' => 'titel', 'maxlength' => 200]), ['name' => 'titel', 'required' => true])
-            . '</div>'
-            . Form::check(Html::checkbox('chor', $event === null || (bool)$event->chor), Events::GROUPS['chor'])
-            . Form::check(Html::checkbox('bergfreunde', $event !== null && (bool)$event->bergfreunde), Events::GROUPS['bergfreunde']);
+            . '</div>';
+
+        if ($groups === []) {
+            $fields .= Form::wide('<div class="notice notice-warn">Es sind noch keine Gruppen angelegt. '
+                . '<a href="' . Html::e($this->url(['tab' => 'groups'])) . '">Gruppen anlegen</a></div>');
+        }
+        foreach ($groups as $group) {
+            $fields .= Form::check(
+                '<input type="checkbox" name="groups[]" value="' . (int)$group->id . '"'
+                . (in_array((int)$group->id, $selected, true) ? ' checked' : '') . '>',
+                (string)$group->name
+            );
+        }
 
         return Components::pageHeader($isEdit ? 'Termin bearbeiten' : 'Termin anlegen')
             . '<div x-data="{ typ: \'' . $type . '\' }">'
@@ -191,27 +251,39 @@ final class Backend extends Controller
             . '</div>';
     }
 
-    private function overview(): string
+    private function eventsOverview(): string
     {
         $when = Request::string('when');
         $when = in_array($when, ['past', 'all'], true) ? $when : 'upcoming';
         $type = Request::string('typ');
         $type = isset(Events::TYPES[$type]) ? $type : '';
+        $groupId = Request::queryInt('gruppe');
+        $groupId = Events::group($groupId) !== null ? $groupId : 0;
+
+        $groupOptions = [0 => 'Alle Gruppen'];
+        foreach (Events::groups() as $group) {
+            $groupOptions[(int)$group->id] = (string)$group->name;
+        }
 
         $list = Listing::from(Events::TABLE)
             ->searchIn(['ort', 'titel'])
             ->sortableBy(['datum' => 'datum', 'typ' => 'typ', 'ort' => 'ort'])
             ->orderedBy($when === 'past' ? 'datum DESC, uhrzeit DESC' : 'datum, uhrzeit')
             ->keep('when', $when === 'upcoming' ? '' : $when)
-            ->keep('typ', $type);
+            ->keep('typ', $type)
+            ->keep('gruppe', $groupId > 0 ? (string)$groupId : '');
         if ($when !== 'all') {
             $list->where('datum ' . ($when === 'past' ? '<' : '>=') . ' :today', ['today' => Events::today()]);
         }
         if ($type !== '') {
             $list->where('typ = :typ', ['typ' => $type]);
         }
+        if ($groupId > 0) {
+            $list->where('id IN (SELECT event FROM ' . Db::table(Events::LINK) . ' WHERE grp = :grp)', ['grp' => $groupId]);
+        }
         $list->load();
 
+        $groupsOf = Events::groupsOf($list->rows);
         $rows = [];
         foreach ($list->rows as $event) {
             $id = (int)$event->id;
@@ -221,7 +293,7 @@ final class Backend extends Controller
                 (string)$event->uhrzeit === '' ? '' : Html::e((string)$event->uhrzeit) . ' Uhr',
                 Html::e((string)$event->ort),
                 Html::e((string)$event->titel),
-                Html::e(implode(', ', Events::groupLabels($event))),
+                Html::e(implode(', ', array_map(static fn(object $g): string => (string)$g->name, $groupsOf[$id] ?? []))),
                 $this->rowActions($id, [
                     Components::action('copy', $this->url(['duplicate' => $id] + Csrf::queryParam()), 'Duplizieren (+7 Tage)'),
                 ]),
@@ -230,13 +302,14 @@ final class Backend extends Controller
 
         return Components::pageHeader(
             'Termine',
-            'Auf der Website: #termine# zeigt alles; einzeln gibt es #termine_naechste#, #termine_liste#, #termine_kalender#, #termine_chor# und #termine_bergfreunde#. Kurzfassung als zwei Sätze: #probenplan_chor# und #probenplan_bergfreunde#.',
+            'Auf der Website: #termine# zeigt alles; einzeln gibt es #termine_naechste#, #termine_liste# und #termine_kalender#. Die Platzhalter je Gruppe stehen unter „Gruppen“.',
             Components::primary('Neuer Termin', $this->url(['new' => 'yes']))
         )
             . $this->tabs('events')
             . Components::toolbar($this->action(), $list, [
                 ['name' => 'when', 'label' => 'Zeitraum', 'options' => ['upcoming' => 'Kommende', 'past' => 'Vergangene', 'all' => 'Alle'], 'value' => $when],
                 ['name' => 'typ', 'label' => 'Typ', 'options' => ['' => 'Proben und Veranstaltungen'] + Events::TYPES, 'value' => $type],
+                ['name' => 'gruppe', 'label' => 'Gruppe', 'options' => $groupOptions, 'value' => $groupId],
             ], 'Ort oder Titel suchen')
             . Components::table(
                 [
@@ -257,6 +330,228 @@ final class Backend extends Controller
     }
 
     // -----------------------------------------------------------------
+    // Groups
+    // -----------------------------------------------------------------
+
+    /** @return object|null The entered values if nothing was saved */
+    private function saveGroup(): ?object
+    {
+        if (!$this->checkToken()) {
+            return null;
+        }
+
+        $id = Request::int('id');
+        $name = Request::string('name');
+        $slug = Request::string('slug');
+        $slug = $slug === '' ? Events::slugFor($name) : $slug;
+        $eventsFrom = Request::int('events_from');
+
+        $data = [
+            'name' => $name,
+            'slug' => $slug,
+            'color' => Events::color(Request::string('color')),
+            'sort' => Request::int('sort', 1000),
+            'events_from' => $eventsFrom !== $id && Events::group($eventsFrom) !== null ? $eventsFrom : 0,
+        ];
+        $entered = (object)($data + ['id' => $id]);
+
+        if ($name === '') {
+            Errors::add('name', 'Bitte geben Sie einen Namen an.');
+        }
+        if (!Events::validSlug($slug)) {
+            Errors::add('slug', 'Nur Kleinbuchstaben, Ziffern und „_“; nicht „' . implode('“, „', Events::RESERVED_SLUGS) . '“.');
+        } elseif (($other = Events::groupBySlug($slug)) !== null && (int)$other->id !== $id) {
+            Errors::add('slug', 'Diese Kennung hat bereits die Gruppe „' . $other->name . '“.');
+        }
+        if (Errors::has()) {
+            return $entered;
+        }
+
+        $saved = $id > 0 ? Db::update(Events::GROUP, $id, $data) : Db::insert(Events::GROUP, $data) > 0;
+        Events::forgetGroups();
+        if (!$saved) {
+            Flash::error('Die Gruppe konnte nicht gespeichert werden.');
+            return $entered;
+        }
+
+        Flash::success('Gruppe gespeichert.');
+        $this->redirect(['tab' => 'groups']);
+    }
+
+    private function groupForm(?object $group): string
+    {
+        $id = $group !== null ? (int)$group->id : 0;
+        $others = [0 => '– keine –'];
+        foreach (Events::groups() as $other) {
+            if ((int)$other->id !== $id) {
+                $others[(int)$other->id] = (string)$other->name;
+            }
+        }
+
+        $fields = Form::field('Name', Html::input('name', $group !== null ? (string)$group->name : '', ['id' => 'name', 'maxlength' => 80]), ['name' => 'name', 'required' => true])
+            . Form::field('Kennung', Html::input('slug', $group !== null ? (string)$group->slug : '', ['id' => 'slug', 'maxlength' => 41]), [
+                'name' => 'slug',
+                'hint' => 'Bildet die Platzhalter #termine_kennung# und #probenplan_kennung#. Leer lassen, um sie aus dem Namen zu bilden.',
+            ])
+            . Form::field('Farbe', Html::input('color', $group !== null && (string)$group->color !== '' ? (string)$group->color : '#555555', ['id' => 'color', 'type' => 'color']), [
+                'name' => 'color',
+                'hint' => 'Kennzeichnet die Gruppe bei den nächsten Terminen.',
+            ])
+            . Form::field('Veranstaltungen von', Html::select('events_from', $others, $group !== null ? (int)$group->events_from : 0, ['id' => 'events_from']), [
+                'name' => 'events_from',
+                'hint' => 'Hat diese Gruppe keine eigene kommende Veranstaltung, zeigt ihre Kurzfassung die nächste dieser Gruppe.',
+            ])
+            . Form::field('Sortierung', Html::input('sort', $group !== null ? (int)$group->sort : 1000, ['id' => 'sort', 'type' => 'number']), [
+                'name' => 'sort',
+                'hint' => 'Kleinere Zahlen stehen weiter vorn.',
+            ]);
+
+        return Components::pageHeader($id > 0 ? 'Gruppe bearbeiten' : 'Gruppe anlegen')
+            . Html::formOpen($this->action())
+            . Html::hidden('id', $id)
+            . Form::card(Form::section('', $fields), Form::actions('group', 'Speichern', $this->url(['tab' => 'groups'])))
+            . Html::formClose();
+    }
+
+    private function groupsOverview(): string
+    {
+        $rows = [];
+        foreach (Events::groups() as $group) {
+            $from = Events::group((int)$group->events_from);
+            $rows[] = [
+                ((string)$group->color === '' ? '' : '<span class="member-color" style="background:' . Html::e((string)$group->color) . '"></span> ')
+                    . Html::e((string)$group->name),
+                '<code>#probenplan_' . Html::e((string)$group->slug) . '#</code><br><code>#termine_' . Html::e((string)$group->slug) . '#</code>',
+                $from === null ? '' : Html::e((string)$from->name),
+                (string)(int)$group->sort,
+                Components::actions(
+                    Components::action('edit', $this->url(['edit_group' => (int)$group->id]), 'Bearbeiten'),
+                    Components::action('trash', $this->url(['delete_group' => (int)$group->id]), 'Löschen', 'danger')
+                ),
+            ];
+        }
+
+        return Components::pageHeader(
+            'Termine',
+            'Jede Gruppe hat eigene Platzhalter: #probenplan_…# für die zwei Sätze mit nächster Singstunde und nächstem Termin, #termine_…# für ihre kommenden Termine.',
+            Components::primary('Neue Gruppe', $this->url(['new_group' => 'yes']))
+        )
+            . $this->tabs('groups')
+            . Components::table(
+                [
+                    ['label' => 'Name', 'class' => 'cell-title'],
+                    ['label' => 'Platzhalter'],
+                    ['label' => 'Veranstaltungen von'],
+                    ['label' => 'Sortierung'],
+                    ['label' => 'Aktionen', 'class' => 'cell-actions'],
+                ],
+                $rows,
+                $this->action(),
+                null,
+                'Noch keine Gruppen angelegt - etwa je eine für jeden Chor.'
+            );
+    }
+
+    // -----------------------------------------------------------------
+    // Places
+    // -----------------------------------------------------------------
+
+    private function findPlace(int $id): ?object
+    {
+        return $id > 0
+            ? Db::first('SELECT * FROM ' . Db::table(Events::PLACE) . ' WHERE id = :id', ['id' => $id])
+            : null;
+    }
+
+    /** @return object|null The entered values if nothing was saved */
+    private function savePlace(): ?object
+    {
+        if (!$this->checkToken()) {
+            return null;
+        }
+
+        $id = Request::int('id');
+        $data = [
+            'name' => Request::string('name'),
+            'color' => Request::checkbox('no_color') === 1 ? '' : Events::color(Request::string('color')),
+        ];
+        $entered = (object)($data + ['id' => $id]);
+
+        if ($data['name'] === '') {
+            Errors::add('name', 'Bitte geben Sie den Ort an.');
+        } else {
+            $other = Db::first('SELECT id FROM ' . Db::table(Events::PLACE) . ' WHERE name = :name', ['name' => $data['name']]);
+            if ($other !== null && (int)$other->id !== $id) {
+                Errors::add('name', 'Diesen Ort gibt es schon.');
+            }
+        }
+        if (Errors::has()) {
+            return $entered;
+        }
+
+        $saved = $id > 0 ? Db::update(Events::PLACE, $id, $data) : Db::insert(Events::PLACE, $data) > 0;
+        if (!$saved) {
+            Flash::error('Der Ort konnte nicht gespeichert werden.');
+            return $entered;
+        }
+
+        Flash::success('Ort gespeichert.');
+        $this->redirect(['tab' => 'places']);
+    }
+
+    private function placeForm(?object $place): string
+    {
+        $id = $place !== null ? (int)$place->id : 0;
+        $color = $place !== null ? (string)$place->color : '';
+
+        $fields = Form::field('Ort', Html::input('name', $place !== null ? (string)$place->name : '', ['id' => 'name', 'maxlength' => 120]), ['name' => 'name', 'required' => true])
+            . Form::field('Farbe', Html::input('color', $color !== '' ? $color : '#006600', ['id' => 'color', 'type' => 'color']), [
+                'name' => 'color',
+                'hint' => 'So erscheint der Ort auf der Website.',
+            ])
+            . Form::check(Html::checkbox('no_color', $place !== null && $color === ''), 'Ohne eigene Farbe');
+
+        return Components::pageHeader($id > 0 ? 'Ort bearbeiten' : 'Ort anlegen')
+            . Html::formOpen($this->action())
+            . Html::hidden('id', $id)
+            . Form::card(Form::section('', $fields), Form::actions('place', 'Speichern', $this->url(['tab' => 'places'])))
+            . Html::formClose();
+    }
+
+    private function placesOverview(): string
+    {
+        $rows = [];
+        foreach (Events::placeList() as $place) {
+            $rows[] = [
+                Html::e((string)$place->name),
+                (string)$place->color === '' ? '' : '<span class="member-color" style="background:' . Html::e((string)$place->color) . '"></span> ' . Html::e((string)$place->color),
+                Components::actions(
+                    Components::action('edit', $this->url(['edit_place' => (int)$place->id]), 'Bearbeiten'),
+                    Components::action('trash', $this->url(['delete_place' => (int)$place->id]), 'Löschen', 'danger')
+                ),
+            ];
+        }
+
+        return Components::pageHeader(
+            'Termine',
+            'Orte für die Auswahl im Formular. Ein Ort mit Farbe erscheint auf der Website in dieser Farbe.',
+            Components::primary('Neuer Ort', $this->url(['new_place' => 'yes']))
+        )
+            . $this->tabs('places')
+            . Components::table(
+                [
+                    ['label' => 'Ort', 'class' => 'cell-title'],
+                    ['label' => 'Farbe'],
+                    ['label' => 'Aktionen', 'class' => 'cell-actions'],
+                ],
+                $rows,
+                $this->action(),
+                null,
+                'Noch keine Orte angelegt. Frei eingetragene Orte schlägt das Formular trotzdem vor.'
+            );
+    }
+
+    // -----------------------------------------------------------------
     // Import of the former plan items
     // -----------------------------------------------------------------
 
@@ -267,41 +562,51 @@ final class Backend extends Controller
         }
 
         $subcats = LegacyImport::subcategories();
-        $choir = Request::int('choir_subcat');
-        $bergfreunde = Request::int('bergfreunde_subcat');
-
-        $result = LegacyImport::run(
-            isset($subcats[$choir]) ? $choir : 0,
-            isset($subcats[$bergfreunde]) ? $bergfreunde : 0
-        );
+        $total = ['plans' => 0, 'created' => 0, 'linked' => 0];
+        foreach (Events::groups() as $group) {
+            $subcat = Request::int('subcat_' . (int)$group->id);
+            if (!isset($subcats[$subcat])) {
+                continue;
+            }
+            foreach (LegacyImport::run($subcat, (int)$group->id) as $key => $count) {
+                $total[$key] += $count;
+            }
+        }
 
         Flash::success(
-            $result['plans'] . ' Pläne gelesen: ' . $result['created'] . ' Termine neu angelegt, '
-            . $result['flagged'] . ' bestehende einer weiteren Gruppe zugeordnet.'
+            $total['plans'] . ' Pläne gelesen: ' . $total['created'] . ' Termine neu angelegt, '
+            . $total['linked'] . ' bestehende einer weiteren Gruppe zugeordnet.'
         );
         $this->redirect(['when' => 'all']);
     }
 
     private function importOverview(): string
     {
+        $html = Components::pageHeader('Termine', 'Übernimmt Probenpläne, die bisher als Inhalte gepflegt wurden.')
+            . $this->tabs('import');
+
+        $groups = Events::groups();
+        if ($groups === []) {
+            return $html . Components::emptyState(
+                'Zuerst Gruppen anlegen',
+                'Die Pläne jeder Unterkategorie werden einer Gruppe zugeordnet.',
+                Components::primary('Neue Gruppe', $this->url(['new_group' => 'yes']))
+            );
+        }
+
         $subcats = [0 => '– nicht übernehmen –'] + LegacyImport::subcategories();
-        $preset = static fn(int $id): int => isset($subcats[$id]) ? $id : 0;
-
-        $fields = '<p>Liest Probenpläne, die bisher als Inhalte gepflegt wurden: erste Zeile das Jahr, '
-            . 'dann je Zeile eine Singstunde („16.10. Möckers“), nach einer Leerzeile die weiteren Termine '
-            . '(„21.11. 16 Uhr: Jahresendkonzert“). Ein zweiter Lauf legt nichts doppelt an; '
-            . 'die Inhalte selbst bleiben unverändert.</p>'
-            . Form::field('Pläne der Chorgemeinschaft', Html::select('choir_subcat', $subcats, $preset(9), ['id' => 'choir_subcat']), [
-                'name' => 'choir_subcat',
-                'hint' => 'Unterkategorie, deren Inhalte die Pläne sind.',
-            ])
-            . Form::field('Pläne der Bergfreunde', Html::select('bergfreunde_subcat', $subcats, $preset(14), ['id' => 'bergfreunde_subcat']), [
-                'name' => 'bergfreunde_subcat',
-                'hint' => 'Hat ein Plan keine eigenen weiteren Termine, gelten die des gleichnamigen Plans der Chorgemeinschaft.',
+        $fields = '<p>Format wie bisher: erste Zeile das Jahr, dann je Zeile eine Singstunde („16.10. Möckers“), '
+            . 'nach einer Leerzeile die weiteren Termine („21.11. 16 Uhr: Jahresendkonzert“). Ein zweiter Lauf '
+            . 'legt nichts doppelt an; die Inhalte selbst bleiben unverändert.</p>';
+        foreach ($groups as $group) {
+            $name = 'subcat_' . (int)$group->id;
+            $fields .= Form::field('Pläne für „' . $group->name . '“', Html::select($name, $subcats, 0, ['id' => $name]), [
+                'name' => $name,
+                'hint' => 'Unterkategorie, deren Inhalte die Pläne dieser Gruppe sind.',
             ]);
+        }
 
-        return Components::pageHeader('Termine', 'Übernimmt die bisherigen Probenpläne.')
-            . $this->tabs('import')
+        return $html
             . Html::formOpen($this->action())
             . Form::card(
                 Form::section('', $fields),
@@ -310,10 +615,57 @@ final class Backend extends Controller
             . Html::formClose();
     }
 
+    // -----------------------------------------------------------------
+    // Shared
+    // -----------------------------------------------------------------
+
+    private function delete(string $kind, int $id): never
+    {
+        switch ($kind) {
+            case 'event':
+                Db::execute('DELETE FROM ' . Db::table(Events::LINK) . ' WHERE event = :id', ['id' => $id]);
+                Db::delete(Events::TABLE, $id);
+                Flash::success('Termin gelöscht.');
+                $this->redirect();
+
+            case 'group':
+                Db::execute('DELETE FROM ' . Db::table(Events::LINK) . ' WHERE grp = :id', ['id' => $id]);
+                Db::execute('UPDATE ' . Db::table(Events::GROUP) . ' SET events_from = 0 WHERE events_from = :id', ['id' => $id]);
+                Db::delete(Events::GROUP, $id);
+                Events::forgetGroups();
+                Flash::success('Gruppe gelöscht.');
+                $this->redirect(['tab' => 'groups']);
+
+            case 'place':
+                Db::delete(Events::PLACE, $id);
+                Flash::success('Ort gelöscht.');
+                $this->redirect(['tab' => 'places']);
+        }
+        $this->redirect();
+    }
+
+    /** Confirmation page; the base class only knows one kind of record per area. */
+    private function confirm(string $kind, int $id, string $question, string $hint = ''): string
+    {
+        $back = ['event' => [], 'group' => ['tab' => 'groups'], 'place' => ['tab' => 'places']][$kind] ?? [];
+
+        return Components::pageHeader('Löschen bestätigen')
+            . Html::formOpen($this->action())
+            . Html::hidden('delete_kind', $kind)
+            . Html::hidden('delete_id', $id)
+            . '<div class="form-card"><div class="form-section"><p>' . Html::e($question) . '</p>'
+            . ($hint === '' ? '' : '<div class="notice notice-warn">' . Html::e($hint) . '</div>')
+            . '</div><div class="form-actions">'
+            . '<input type="submit" name="confirm_delete" class="danger" value="Löschen">'
+            . Html::button('Abbrechen', $this->url($back), 'btn btn-secondary')
+            . '</div></div>'
+            . Html::formClose();
+    }
+
     private function tabs(string $current): string
     {
         $html = '<nav class="tabs">';
-        foreach (['events' => 'Termine', 'import' => 'Altdaten übernehmen'] as $tab => $label) {
+        foreach (self::TABS as $tab => $label) {
             $html .= '<a class="tab' . ($tab === $current ? ' active' : '') . '" href="'
                 . Html::e($this->url($tab === 'events' ? [] : ['tab' => $tab])) . '">' . Html::e($label) . '</a>';
         }

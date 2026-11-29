@@ -25,20 +25,22 @@ final class View
             . '</div>';
     }
 
-    /** #termine_naechste# - exactly one next rehearsal and one next event. */
+    /** #termine_naechste# - exactly one next rehearsal and one next event, of all groups. */
     public static function next(): string
     {
         $next = [];
         foreach (Events::upcoming() as $event) {
             $next[(string)$event->typ] ??= $event;
         }
-
         if ($next === []) {
             return '<p class="termine-leer">Keine zukünftigen Termine vorhanden.</p>';
         }
 
+        $groups = Events::groupsOf(array_values($next));
+        $colors = Events::placeColors();
+
         $html = '<div class="termine-naechste">';
-        foreach (Events::TYPES as $type => $label) {
+        foreach (array_keys(Events::TYPES) as $type) {
             $event = $next[$type] ?? null;
             if ($event === null) {
                 continue;
@@ -47,9 +49,9 @@ final class View
                 . '<span class="termin-art">' . ($type === 'probe' ? 'Nächste Probe' : 'Nächste Veranstaltung') . '</span>'
                 . '<div class="termin-datum">' . self::e(Events::longDate((string)$event->datum)) . '</div>'
                 . ((string)$event->uhrzeit === '' ? '' : '<div class="termin-zeit">' . self::e((string)$event->uhrzeit) . ' Uhr</div>')
-                . '<div class="termin-ort">' . self::e((string)$event->ort) . '</div>'
+                . ((string)$event->ort === '' ? '' : '<div class="termin-ort">' . self::place((string)$event->ort, $colors) . '</div>')
                 . ((string)$event->titel === '' ? '' : '<div class="termin-titel">' . self::e((string)$event->titel) . '</div>')
-                . self::groupBadges($event)
+                . self::groupBadges($groups[(int)$event->id] ?? [])
                 . '</div>';
         }
 
@@ -82,50 +84,55 @@ final class View
         return $html;
     }
 
-    /** #termine_chor# - upcoming entries of the choir, for a section of another page. */
-    public static function choir(): string
+    /**
+     * #termine_<group># - upcoming entries of one group.
+     *
+     * Returns null for an unknown group, so the placeholder stays visible
+     * as text instead of silently disappearing.
+     */
+    public static function groupList(string $slug): ?string
     {
-        return self::groupList('chor');
-    }
+        $group = Events::groupBySlug($slug);
+        if ($group === null) {
+            return null;
+        }
 
-    /** #termine_bergfreunde# - upcoming entries of the Bergfreunde. */
-    public static function bergfreunde(): string
-    {
-        return self::groupList('bergfreunde');
-    }
-
-    /** #probenplan_chor# - next rehearsal and next date of the Chorgemeinschaft, as two sentences. */
-    public static function summaryChoir(): string
-    {
-        return self::summary('chor');
-    }
-
-    /** #probenplan_bergfreunde# - the same for the Bergfreunde. */
-    public static function summaryBergfreunde(): string
-    {
-        return self::summary('bergfreunde');
+        $events = Events::upcoming((int)$group->id, 12);
+        return $events === []
+            ? '<p class="termine-leer">Keine zukünftigen Termine vorhanden.</p>'
+            : '<div class="mod-termine">' . self::table($events, false) . '</div>';
     }
 
     /**
-     * "Die nächste Singstunde ist am Freitag, dem 04.12.2026 in Wernshausen"
-     * and "Nächster Termin ist am Sonntag, dem 06.12.2026: 16 Uhr: …" - the
-     * wording of the former variables #probenplan_verarbeiten and
-     * #probenplan_bergfreunde_verarbeiten.
+     * #probenplan_<group># - "Die nächste Singstunde ist am Freitag, dem
+     * 04.12.2026 in Wernshausen" and "Nächster Termin ist am …: 16 Uhr: …".
+     *
+     * A group without an upcoming event of its own shows the next event of
+     * the group set under "events_from". Returns null for an unknown group.
      */
-    private static function summary(string $group): string
+    public static function summary(string $slug): ?string
     {
-        $rehearsal = Events::nextOf('probe', $group);
-        $event = Events::nextOf('veranstaltung', $group);
+        $group = Events::groupBySlug($slug);
+        if ($group === null) {
+            return null;
+        }
+
+        $rehearsal = Events::nextOf('probe', (int)$group->id);
+        $event = Events::nextOf('veranstaltung', (int)$group->id);
+        if ($event === null && (int)$group->events_from > 0 && (int)$group->events_from !== (int)$group->id) {
+            $event = Events::nextOf('veranstaltung', (int)$group->events_from);
+        }
 
         if ($rehearsal === null && $event === null) {
             return '<div class="probenplan-kurz"><p>Der aktuelle Probenplan erscheint hier in Kürze.</p></div>';
         }
 
+        $colors = Events::placeColors();
         $html = '<div class="probenplan-kurz">';
         if ($rehearsal !== null) {
             $html .= '<p class="probenplan-singstunde">Die nächste Singstunde ist am '
                 . self::e(Events::sentenceDate((string)$rehearsal->datum)) . ' in '
-                . '<b class="' . self::e(Events::placeClass((string)$rehearsal->ort)) . '">' . self::e((string)$rehearsal->ort) . '</b></p>';
+                . '<b>' . self::place((string)$rehearsal->ort, $colors) . '</b></p>';
         }
         if ($event !== null) {
             $time = Events::timeLabel((string)$event->uhrzeit);
@@ -133,7 +140,7 @@ final class View
                 . self::e(Events::sentenceDate((string)$event->datum)) . '</b>: '
                 . ($time === '' ? '' : self::e($time) . ': ')
                 . self::e((string)$event->titel)
-                . ((string)$event->ort === '' ? '' : ' in <span class="' . self::e(Events::placeClass((string)$event->ort)) . '">' . self::e((string)$event->ort) . '</span>')
+                . ((string)$event->ort === '' ? '' : ' in ' . self::place((string)$event->ort, $colors))
                 . '.</p>';
         }
 
@@ -196,6 +203,9 @@ final class View
     /** @param list<object> $events */
     private static function table(array $events, bool $withGroups): string
     {
+        $groups = $withGroups ? Events::groupsOf($events) : [];
+        $colors = Events::placeColors();
+
         $html = '<div class="termine-tabelle"><table><thead><tr>'
             . '<th scope="col">Typ</th><th scope="col">Datum</th><th scope="col">Uhrzeit</th>'
             . '<th scope="col">Ort</th><th scope="col">Titel</th>'
@@ -203,37 +213,43 @@ final class View
             . '</tr></thead><tbody>';
 
         foreach ($events as $event) {
+            $names = array_map(static fn(object $group): string => (string)$group->name, $groups[(int)$event->id] ?? []);
             $html .= '<tr class="termin-' . self::e((string)$event->typ) . '">'
                 . '<td>' . self::e(Events::TYPES[(string)$event->typ] ?? '') . '</td>'
                 . '<td>' . self::e(Events::longDate((string)$event->datum)) . '</td>'
                 . '<td>' . ((string)$event->uhrzeit === '' ? '' : self::e((string)$event->uhrzeit) . ' Uhr') . '</td>'
-                . '<td>' . self::e((string)$event->ort) . '</td>'
+                . '<td>' . self::place((string)$event->ort, $colors) . '</td>'
                 . '<td>' . self::e((string)$event->titel) . '</td>'
-                . ($withGroups ? '<td>' . self::e(implode(', ', Events::groupLabels($event))) . '</td>' : '')
+                . ($withGroups ? '<td>' . self::e(implode(', ', $names)) . '</td>' : '')
                 . '</tr>';
         }
 
         return $html . '</tbody></table></div>';
     }
 
-    private static function groupList(string $group): string
-    {
-        $events = Events::upcoming($group, 12);
-
-        return $events === []
-            ? '<p class="termine-leer">Keine zukünftigen Termine vorhanden.</p>'
-            : '<div class="mod-termine">' . self::table($events, false) . '</div>';
-    }
-
-    private static function groupBadges(object $event): string
+    /** @param list<object> $groups */
+    private static function groupBadges(array $groups): string
     {
         $html = '';
-        foreach (Events::GROUPS as $column => $label) {
-            if ((int)$event->$column === 1) {
-                $html .= '<span class="termin-gruppe termin-gruppe-' . $column . '">' . $label . '</span>';
-            }
+        foreach ($groups as $group) {
+            $color = Events::color((string)$group->color);
+            $html .= '<span class="termin-gruppe"' . ($color === '' ? '' : ' style="--termin-gruppe:' . $color . '"') . '>'
+                . self::e((string)$group->name) . '</span>';
         }
         return $html === '' ? '' : '<div class="termin-gruppen">' . $html . '</div>';
+    }
+
+    /**
+     * A place, coloured when its colour is maintained under "Orte".
+     *
+     * @param array<string, string> $colors lower-case name => colour
+     */
+    private static function place(string $place, array $colors): string
+    {
+        $color = $colors[mb_strtolower($place)] ?? '';
+        return $color === ''
+            ? '<span class="termin-ort">' . self::e($place) . '</span>'
+            : '<span class="termin-ort" style="color:' . $color . '">' . self::e($place) . '</span>';
     }
 
     /** Address of the current page showing another month, escaped for an attribute. */

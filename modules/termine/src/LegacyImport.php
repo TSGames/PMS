@@ -5,11 +5,10 @@ namespace Pms\Modules\Termine;
 use Pms\Data\Db;
 
 /**
- * Import of the rehearsal plans that were kept as ordinary content items.
+ * Import of rehearsal plans that were kept as ordinary content items.
  *
  * Before this module, each plan was a content item in a fixed subcategory
- * (one for the Chorgemeinschaft, one for the Bergfreunde), and a [php]
- * variable read them. A plan is plain text:
+ * per group, and a [php] variable read them. A plan is plain text:
  *
  *     2026                       first line: the year
  *     16.10. Möckers             one line per rehearsal: day.month. place
@@ -18,13 +17,13 @@ use Pms\Data\Db;
  *     21.11. 16 Uhr: Jahresendkonzert in der Stadtkirche
  *                                one line per further date: day.month. text
  *
- * The year rolls over when the month goes back (December to January). A
- * Bergfreunde plan without further dates of its own took those of the
- * Chorgemeinschaft plan with the same name, or else with the same year;
- * the import marks such dates for both groups.
+ * The year rolls over when the month goes back (December to January). The
+ * former rule "a plan without further dates of its own takes those of
+ * another group" is a setting of the group now ("events_from") and needs
+ * nothing at import time.
  *
  * Running the import twice does not create duplicates: an entry with the
- * same type, date, place and title is reused and only gets the group flag.
+ * same type, date, place and title is reused and only gets the group.
  */
 final class LegacyImport
 {
@@ -160,101 +159,58 @@ final class LegacyImport
     }
 
     /**
-     * Imports the plans of both subcategories.
+     * Imports the plans of one subcategory into a group.
      *
-     * @return array{plans: int, created: int, flagged: int}
+     * @return array{plans: int, created: int, linked: int}
      */
-    public static function run(int $choirSubcat, int $bergfreundeSubcat): array
+    public static function run(int $subcat, int $groupId): array
     {
-        $result = ['plans' => 0, 'created' => 0, 'flagged' => 0];
-
-        $choirPlans = $choirSubcat > 0 ? self::plans($choirSubcat) : [];
-        foreach ($choirPlans as $plan) {
-            $entries = self::parse($plan['text']);
-            $result['plans'] += $entries === [] ? 0 : 1;
-            foreach ($entries as $entry) {
-                self::store($entry, 'chor', $result);
-            }
+        $result = ['plans' => 0, 'created' => 0, 'linked' => 0];
+        if ($subcat <= 0 || Events::group($groupId) === null) {
+            return $result;
         }
 
-        foreach ($bergfreundeSubcat > 0 ? self::plans($bergfreundeSubcat) : [] as $plan) {
-            $entries = self::parse($plan['text']);
+        $rows = Db::select(
+            'SELECT content FROM ' . Db::table('item') . ' WHERE subcat = :subcat ORDER BY sort DESC, id DESC',
+            ['subcat' => $subcat]
+        );
+        foreach ($rows as $row) {
+            $entries = self::parse(self::planText((string)$row->content));
             $result['plans'] += $entries === [] ? 0 : 1;
-
-            // Without further dates of its own, the plan takes those of the
-            // Chorgemeinschaft plan with the same name, or else the same year
-            $hasFurther = array_filter($entries, static fn(array $entry): bool => $entry['typ'] === 'veranstaltung') !== [];
-            if (!$hasFurther) {
-                $pick = null;
-                foreach ($choirPlans as $candidate) {
-                    if ($candidate['name'] === $plan['name']) {
-                        $pick = $candidate;
-                        break;
-                    }
-                }
-                if ($pick === null) {
-                    $year = (int)strtok($plan['text'], "\n");
-                    foreach ($choirPlans as $candidate) {
-                        if ((int)strtok($candidate['text'], "\n") === $year) {
-                            $pick = $candidate;
-                            break;
-                        }
-                    }
-                }
-                foreach ($pick !== null ? self::parse($pick['text']) : [] as $entry) {
-                    if ($entry['typ'] === 'veranstaltung') {
-                        $entries[] = $entry;
-                    }
-                }
-            }
-
             foreach ($entries as $entry) {
-                self::store($entry, 'bergfreunde', $result);
+                self::store($entry, $groupId, $result);
             }
         }
 
         return $result;
     }
 
-    /** @return list<array{name: string, text: string}> */
-    private static function plans(int $subcat): array
-    {
-        $plans = [];
-        $rows = Db::select(
-            'SELECT name, content FROM ' . Db::table('item') . ' WHERE subcat = :subcat ORDER BY sort DESC, id DESC',
-            ['subcat' => $subcat]
-        );
-        foreach ($rows as $row) {
-            $plans[] = ['name' => (string)$row->name, 'text' => self::planText((string)$row->content)];
-        }
-        return $plans;
-    }
-
     /**
-     * Inserts an entry, or marks an identical existing one for the group.
+     * Inserts an entry, or links an identical existing one to the group.
      *
      * @param array{typ: string, datum: string, uhrzeit: string, ort: string, titel: string} $entry
-     * @param array{plans: int, created: int, flagged: int} $result
+     * @param array{plans: int, created: int, linked: int} $result
      */
-    private static function store(array $entry, string $group, array &$result): void
+    private static function store(array $entry, int $groupId, array &$result): void
     {
         $existing = Db::first(
-            'SELECT id, ' . $group . ' AS flag FROM ' . Db::table(Events::TABLE)
-            . ' WHERE typ = :typ AND datum = :datum AND ort = :ort AND titel = :titel',
+            'SELECT id FROM ' . Db::table(Events::TABLE) . ' WHERE typ = :typ AND datum = :datum AND ort = :ort AND titel = :titel',
             ['typ' => $entry['typ'], 'datum' => $entry['datum'], 'ort' => $entry['ort'], 'titel' => $entry['titel']]
         );
 
         if ($existing !== null) {
-            if ((int)$existing->flag !== 1) {
-                Db::update(Events::TABLE, (int)$existing->id, [$group => 1]);
-                $result['flagged']++;
+            $ids = Events::groupIdsOf((int)$existing->id);
+            if (!in_array($groupId, $ids, true)) {
+                Events::setGroups((int)$existing->id, [...$ids, $groupId]);
+                $result['linked']++;
             }
             return;
         }
 
-        $entry['chor'] = $group === 'chor' ? 1 : 0;
-        $entry['bergfreunde'] = $group === 'bergfreunde' ? 1 : 0;
-        if (Db::insert(Events::TABLE, $entry) > 0) {
+        // Columns of version 1.0, see schema.sql
+        $id = Db::insert(Events::TABLE, $entry + ['chor' => 0, 'bergfreunde' => 0]);
+        if ($id > 0) {
+            Events::setGroups($id, [$groupId]);
             $result['created']++;
         }
     }

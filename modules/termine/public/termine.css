@@ -40,12 +40,18 @@
 .termin-probe .termin-art { background: #e8f4f8; color: #2471a3; }
 .termin-veranstaltung .termin-art { background: #fdeef0; color: #b03a2e; }
 .termin-datum { font-weight: 700; margin-bottom: 4px; }
-.termin-zeit, .termin-ort { color: #555; font-size: 0.92em; }
+.termin-zeit, div.termin-ort { color: #555; font-size: 0.92em; }
 .termin-titel { font-weight: 600; margin-top: 6px; }
 .termin-gruppen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.termin-gruppe { padding: 2px 8px; border-radius: 3px; font-size: 0.72em; font-weight: 600; }
-.termin-gruppe-chor { background: #d5f4e6; color: #1e8449; }
-.termin-gruppe-bergfreunde { background: #fdebd0; color: #af601a; }
+.termin-gruppe {
+    --termin-gruppe: #555;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 0.72em;
+    font-weight: 600;
+    color: var(--termin-gruppe);
+    border: 1px solid var(--termin-gruppe);
+}
 
 /* List */
 .termine-tabelle { overflow-x: auto; }
@@ -71,13 +77,8 @@
 .termine-eintrag.termin-veranstaltung { background: #fdeef0; color: #922b21; }
 .termine-eintrag span { font-weight: 700; }
 
-/* Summary sentences (#probenplan_chor#, #probenplan_bergfreunde#) */
+/* Summary sentences (#probenplan_<group>#) */
 .probenplan-kurz p { margin: 0 0 8px; }
-.probenplan-singstunde .termin-ort { color: #060; }
-.termin-ort-wernshausen { color: #f00; }
-.probenplan-singstunde .termin-ort-wernshausen { color: #f00; }
-.termin-ort-moeckers { color: #00f; }
-.probenplan-singstunde .termin-ort-moeckers { color: #00f; }
 
 /* Heading and footer of the print view stay hidden on screen */
 .termine-druckkopf, .termine-druckfuss { display: none; }

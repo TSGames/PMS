@@ -43,41 +43,50 @@ Lauf legt nichts doppelt an. Danach können die Variablen und der
 
 ## Termine
 
-Proben und Veranstaltungen mit Datum, Uhrzeit, Ort und der Angabe, ob sie
-die Chorgemeinschaft, die Bergfreunde oder beide betreffen. Nur
-Veranstaltungen tragen einen Titel. „Duplizieren“ legt denselben Termin
-eine Woche später an.
+Proben und Veranstaltungen mit Datum, Uhrzeit (optional), Ort und den
+Gruppen, die sie betreffen. Nur Veranstaltungen tragen einen Titel.
+„Duplizieren“ legt denselben Termin eine Woche später an.
+
+**Gruppen** legen Sie unter „Gruppen“ an, beliebig viele (etwa je eine für
+jeden Chor). Jede Gruppe hat eine Kennung, aus der ihre Platzhalter
+entstehen, und optional eine Farbe. Unter „Veranstaltungen von“ lässt sich
+eine andere Gruppe wählen: Hat die Gruppe keine eigene kommende
+Veranstaltung, zeigt ihre Kurzfassung die nächste der anderen.
+
+**Orte** unter „Orte“ erscheinen als Vorschlag im Formular; ein Ort mit
+Farbe erscheint auf der Website in dieser Farbe (etwa Wernshausen rot,
+Möckers blau).
 
 | Platzhalter | Zeigt |
 | --- | --- |
 | `#termine#` | alles zusammen, mit Schalter „Drucken / Als PDF speichern“ |
-| `#termine_naechste#` | die nächste Probe und die nächste Veranstaltung |
+| `#termine_naechste#` | die nächste Probe und die nächste Veranstaltung aller Gruppen |
 | `#termine_liste#` | kommende Termine als Tabelle, vergangene eingeklappt darunter |
 | `#termine_kalender#` | einen Monat als Kalender, mit Verweisen auf die Nachbarmonate |
-| `#termine_chor#` | die kommenden Termine der Chorgemeinschaft |
-| `#termine_bergfreunde#` | die kommenden Termine der Bergfreunde |
-| `#probenplan_chor#` | zwei Sätze: nächste Singstunde und nächster Termin der Chorgemeinschaft |
-| `#probenplan_bergfreunde#` | dasselbe für die Bergfreunde |
+| `#termine_<kennung>#` | die kommenden Termine einer Gruppe |
+| `#probenplan_<kennung>#` | zwei Sätze: nächste Singstunde und nächster Termin einer Gruppe |
 
-Die beiden `#probenplan_…#`-Platzhalter ersetzen die bisherigen Variablen
+Mit den Kennungen `chor` und `bergfreunde` ersetzen `#probenplan_chor#`
+und `#probenplan_bergfreunde#` die bisherigen Variablen
 `#probenplan_verarbeiten` und `#probenplan_bergfreunde_verarbeiten` mit
 demselben Wortlaut („Die nächste Singstunde ist am Freitag, dem 04.12.2026
-in Wernshausen“ / „Nächster Termin ist am …: 16 Uhr: …“). Die Orte tragen
-eine Klasse wie `termin-ort-wernshausen`, über die das Template sie färben
-kann; Wernshausen rot, Möckers blau und andere Orte grün sind voreingestellt.
+in Wernshausen“ / „Nächster Termin ist am …: 16 Uhr: …“). Ein Platzhalter
+mit unbekannter Kennung bleibt als Text stehen. Die Kennungen `naechste`,
+`liste` und `kalender` sind vergeben.
 
-**Altdaten übernehmen** liest die bisherigen Probenpläne aus zwei
-Unterkategorien (voreingestellt Nr. 9 für die Chorgemeinschaft, Nr. 14 für
-die Bergfreunde). Format wie bisher: erste Zeile das Jahr, dann je Zeile
-eine Singstunde („16.10. Möckers“), nach einer Leerzeile die weiteren
-Termine („06.12. 16 Uhr: Seniorenweihnachtsfeier in Möckers“). Springt der
-Monat zurück, beginnt ein neues Jahr. Hat ein Plan der Bergfreunde keine
-eigenen weiteren Termine, gelten die des gleichnamigen Plans der
-Chorgemeinschaft (sonst des Plans mit demselben Jahr); solche Termine
-gehören dann beiden Gruppen. Ein zweiter Lauf legt nichts doppelt an.
+**Altdaten übernehmen** liest die bisherigen Probenpläne: Für jede Gruppe
+wählen Sie die Unterkategorie, deren Inhalte ihre Pläne sind. Format wie
+bisher: erste Zeile das Jahr, dann je Zeile eine Singstunde („16.10.
+Möckers“), nach einer Leerzeile die weiteren Termine („06.12. 16 Uhr:
+Seniorenweihnachtsfeier in Möckers“). Springt der Monat zurück, beginnt ein
+neues Jahr. Ein Termin, den zwei Pläne enthalten, gehört danach beiden
+Gruppen; ein zweiter Lauf legt nichts doppelt an. Die bisherige Regel
+„Plan ohne eigene weitere Termine übernimmt die der Chorgemeinschaft“ ist
+die Einstellung „Veranstaltungen von“ der Gruppe.
 
-Gedruckt wird nur die Tabelle der kommenden Termine, mit eigener
-Überschrift und dem Stand des Tages.
+Version 1.0 kannte nur die festen Gruppen Chorgemeinschaft und
+Bergfreunde. Beim Aktualisieren werden daraus die Gruppen `chor` und
+`bergfreunde`; die Termine behalten ihre Zuordnung.
 
 ## Ein Modul schreiben oder ändern
 
@@ -93,6 +102,10 @@ modules/<kennung>/
   Regeln aus `src/backend/README.md`.
 - Die Klasse hinter einem Platzhalter liefert fertiges HTML und maskiert
   alles, was aus der Datenbank kommt.
+- Platzhalter mit variablem Teil meldet `placeholder_patterns` an:
+  `'probenplan_' => [View::class, 'summary']` ruft für `#probenplan_chor#`
+  `View::summary('chor')` auf. Gibt die Methode `null` zurück, bleibt der
+  Platzhalter als Text stehen. Feste Platzhalter werden zuerst ersetzt.
 - Nach jeder Änderung: `version` in `module.php` erhöhen,
   `php build/modules-index.php` ausführen und `modules/index.json`
   mitcommitten. Der Installer vergleicht jede Datei mit der Prüfsumme aus

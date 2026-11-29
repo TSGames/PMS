@@ -215,20 +215,35 @@ final class Registry
                 if (!str_contains($content, $placeholder)) {
                     continue;
                 }
-                $content = str_replace($placeholder, self::render($class, $method), $content);
+                $content = str_replace($placeholder, self::render($class, $method) ?? '', $content);
+            }
+
+            // Fixed placeholders first, so "#termine_liste#" is never read as
+            // the pattern "termine_" with the argument "liste"
+            foreach ($manifest->placeholderPatterns as $prefix => [$class, $method]) {
+                if (!str_contains($content, '#' . $prefix)) {
+                    continue;
+                }
+                $content = (string)preg_replace_callback(
+                    '/#' . preg_quote($prefix, '/') . '([a-z0-9_]+)#/',
+                    static fn(array $match): string => self::render($class, $method, $match[1]) ?? $match[0],
+                    $content
+                );
             }
         }
 
         return $content;
     }
 
-    private static function render(string $class, string $method): string
+    /** Output of a placeholder; null keeps the placeholder text. */
+    private static function render(string $class, string $method, string ...$arguments): ?string
     {
         try {
             if (!is_callable([$class, $method])) {
-                return '';
+                return null;
             }
-            return str_replace('[', '&#91;', (string)$class::$method());
+            $output = $class::$method(...$arguments);
+            return $output === null ? null : str_replace('[', '&#91;', (string)$output);
         } catch (\Throwable $error) {
             error_log('PMS module placeholder failed: ' . $error->getMessage());
             return '';

@@ -178,8 +178,34 @@ test('Mitglieder: Altdaten aus den Variablen übernehmen, zweiter Lauf legt nich
   expect(sql('SELECT COUNT(*) FROM mod_mitglieder_member')).toBe('2');
 });
 
-test('Termine: anlegen, Titel nur bei Veranstaltungen, duplizieren, löschen', async ({ page }) => {
+/** "04.12." für ein ISO-Datum. */
+function dayMonth(iso) {
+  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+}
+
+/** "Freitag, dem 04.12.2026" für ein ISO-Datum. */
+function sentenceDate(iso) {
+  const days = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  const date = new Date(`${iso}T12:00:00`);
+  return `${days[date.getDay()]}, dem ${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+}
+
+/** Legt im Backend eine Gruppe an. */
+async function createGroup(page, name, slug, eventsFrom = '') {
+  await page.goto('admin/modul/termine?new_group=yes');
+  await page.fill('#name', name);
+  await page.fill('#slug', slug);
+  if (eventsFrom !== '') {
+    await page.selectOption('#events_from', { label: eventsFrom });
+  }
+  await submit(page, 'input[name="group"]');
+  await expect(page.locator('table.data-table')).toContainText(`#probenplan_${slug}#`);
+}
+
+test('Termine: anlegen, Titel nur bei Veranstaltungen, Gruppen, duplizieren, löschen', async ({ page }) => {
   await enableModule(page, 'Termine');
+  await createGroup(page, 'Chorgemeinschaft', 'chor');
+  await createGroup(page, 'Bergfreunde', 'bergfreunde');
 
   await page.goto('admin/modul/termine?new=yes');
   await expect(page.locator('#titel')).toBeHidden();
@@ -193,24 +219,56 @@ test('Termine: anlegen, Titel nur bei Veranstaltungen, duplizieren, löschen', a
 
   await page.fill('#titel', 'Adventskonzert');
   await page.fill('#uhrzeit', '19:00');
+  await page.getByLabel('Chorgemeinschaft').check();
+  await page.getByLabel('Bergfreunde').check();
   await submit(page, 'input[name="event"]');
   await expect(page.locator('table.data-table')).toContainText('Adventskonzert');
+  // Gruppen mit gleicher Sortierzahl stehen alphabetisch
+  await expect(page.locator('table.data-table')).toContainText('Bergfreunde, Chorgemeinschaft');
 
   // Eine Probe behält keinen Titel, auch wenn einer mitgeschickt wird
   await page.goto('admin/modul/termine?new=yes');
   await page.fill('#datum', inDays(3));
   await page.fill('#ort', 'Wernshausen');
+  await page.getByLabel('Chorgemeinschaft').check();
   await page.evaluate(() => { document.getElementById('titel').value = 'heimlich'; });
   await submit(page, 'input[name="event"]');
   expect(sql("SELECT titel FROM mod_termine_event WHERE typ = 'probe'")).toBe('');
 
   await submit(page, page.locator('a[title="Duplizieren (+7 Tage)"]').first());
   expect(sql("SELECT COUNT(*) FROM mod_termine_event WHERE typ = 'probe'")).toBe('2');
-  expect(sql(`SELECT COUNT(*) FROM mod_termine_event WHERE datum = '${inDays(10)}'`)).toBe('1');
+  const copy = sql(`SELECT id FROM mod_termine_event WHERE datum = '${inDays(10)}'`);
+  expect(sql(`SELECT COUNT(*) FROM mod_termine_event_group WHERE event = ${copy}`)).toBe('1');
 
+  // Filter nach Gruppe
+  await page.goto('admin/modul/termine');
+  await page.selectOption('#filter-gruppe', { label: 'Bergfreunde' });
+  await expect(page.locator('table.data-table tbody tr')).toHaveCount(1);
+
+  await page.goto('admin/modul/termine');
   await submit(page, page.locator('a[title="Löschen"]').first());
   await submit(page, 'input[name="confirm_delete"]');
   expect(sql('SELECT COUNT(*) FROM mod_termine_event')).toBe('2');
+  expect(sql('SELECT COUNT(*) FROM mod_termine_event_group WHERE event NOT IN (SELECT id FROM mod_termine_event)')).toBe('0');
+});
+
+test('Termine: Kennungen von Gruppen werden geprüft', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  await createGroup(page, 'Chorgemeinschaft', 'chor');
+
+  for (const slug of ['chor', 'liste', 'Mit Leerzeichen']) {
+    await page.goto('admin/modul/termine?new_group=yes');
+    await page.fill('#name', 'Andere');
+    await page.fill('#slug', slug);
+    await submit(page, 'input[name="group"]');
+    await expect(page.locator('.field-error'), slug).toBeVisible();
+  }
+
+  // Ohne Kennung entsteht sie aus dem Namen
+  await page.goto('admin/modul/termine?new_group=yes');
+  await page.fill('#name', 'Sängerkranz Möckers');
+  await submit(page, 'input[name="group"]');
+  expect(sql("SELECT slug FROM mod_termine_group WHERE name = 'Sängerkranz Möckers'")).toBe('saengerkranz_moeckers');
 });
 
 test('Termine: duplizieren ohne Sicherheitstoken wird abgewiesen', async ({ page }) => {
@@ -221,20 +279,25 @@ test('Termine: duplizieren ohne Sicherheitstoken wird abgewiesen', async ({ page
   expect(sql('SELECT COUNT(*) FROM mod_termine_event')).toBe('1');
 });
 
-test('Termine: Website zeigt nächste Termine, Liste, Archiv und Kalender', async ({ page }) => {
+test('Termine: Website zeigt nächste Termine, Liste, Archiv, Kalender und Termine je Gruppe', async ({ page }) => {
   await enableModule(page, 'Termine');
-  exec(`INSERT INTO mod_termine_event (typ, datum, uhrzeit, ort, titel, chor, bergfreunde) VALUES
-    ('probe', '${inDays(2)}', '20:00', 'Wernshausen', '', 1, 0),
-    ('probe', '${inDays(9)}', '20:00', 'Möckers', '', 0, 1),
-    ('veranstaltung', '${inDays(30)}', '19:00', '<b>Halle</b>', 'Sommer [php]echo 1;[/php]', 1, 0),
-    ('probe', '${inDays(-5)}', '20:00', 'Schmalkalden', '', 1, 0)`);
-  exec("UPDATE item SET content = '#termine#<h2>Bergfreunde</h2>#termine_bergfreunde#' WHERE id = 2");
+  exec("INSERT INTO mod_termine_group (id, name, slug, color, sort) VALUES (1, 'Chorgemeinschaft', 'chor', '#1e8449', 10), (2, 'Bergfreunde', 'bergfreunde', '', 20)");
+  exec(`INSERT INTO mod_termine_event (id, typ, datum, uhrzeit, ort, titel) VALUES
+    (1, 'probe', '${inDays(2)}', '20:00', 'Wernshausen', ''),
+    (2, 'probe', '${inDays(9)}', '', 'Möckers', ''),
+    (3, 'veranstaltung', '${inDays(30)}', '19:00', '<b>Halle</b>', 'Sommer [php]echo 1;[/php]'),
+    (4, 'probe', '${inDays(-5)}', '20:00', 'Schmalkalden', '')`);
+  exec('INSERT INTO mod_termine_event_group (event, grp) VALUES (1, 1), (2, 2), (3, 1), (4, 1)');
+  exec("INSERT INTO mod_termine_place (name, color) VALUES ('Wernshausen', '#ff0000')");
+  exec("UPDATE item SET content = '#termine#<h2>Bergfreunde</h2>#termine_bergfreunde#<p>#termine_unbekannt#</p>' WHERE id = 2");
 
   await page.goto('index.php?item=2');
   const naechste = page.locator('.termine-naechste .termin-karte');
   await expect(naechste).toHaveCount(2);
   await expect(naechste.nth(0)).toContainText('Nächste Probe');
   await expect(naechste.nth(0)).toContainText('Wernshausen');
+  await expect(naechste.nth(0).locator('.termin-gruppe')).toHaveText('Chorgemeinschaft');
+  await expect(naechste.nth(0).locator('span.termin-ort')).toHaveAttribute('style', 'color:#ff0000');
   await expect(naechste.nth(1)).toContainText('Nächste Veranstaltung');
   // Gepflegter Text bleibt Text
   await expect(naechste.nth(1)).toContainText('<b>Halle</b>');
@@ -245,10 +308,12 @@ test('Termine: Website zeigt nächste Termine, Liste, Archiv und Kalender', asyn
   await expect(page.locator('.termine-kalender')).toBeVisible();
   await expect(page.locator('[data-termine-print]')).toBeVisible();
 
-  // Der zweite Platzhalter zeigt nur die Gruppe
+  // Der Platzhalter einer Gruppe zeigt nur deren Termine
   const bergfreunde = page.locator('.mod-termine').last().locator('tbody tr');
   await expect(bergfreunde).toHaveCount(1);
   await expect(bergfreunde).toContainText('Möckers');
+  // Eine unbekannte Gruppe bleibt als Text stehen
+  await expect(page.locator('body')).toContainText('#termine_unbekannt#');
 
   await page.click('text=Nächster Monat');
   await expect(page).toHaveURL(/termine_monat=\d{4}-\d{2}/);
@@ -256,24 +321,12 @@ test('Termine: Website zeigt nächste Termine, Liste, Archiv und Kalender', asyn
   await expectNoPhpError(page);
 });
 
-/** "04.12." für ein ISO-Datum. */
-function dayMonth(iso) {
-  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
-}
-
-/** "Freitag, dem 04.12.2026" für ein ISO-Datum. */
-function sentenceDate(iso) {
-  const days = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
-  const date = new Date(`${iso}T12:00:00`);
-  return `${days[date.getDay()]}, dem ${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
-}
-
 test('Termine: Probenpläne aus Inhalten übernehmen, Kurzfassung je Gruppe', async ({ page }) => {
   await enableModule(page, 'Termine');
+  await createGroup(page, 'Chorgemeinschaft', 'chor');
+  // Die Bergfreunde haben in ihren Plänen keine eigenen weiteren Termine
+  await createGroup(page, 'Bergfreunde', 'bergfreunde', 'Chorgemeinschaft');
 
-  // Wie bisher: je Gruppe eine Unterkategorie, ein Inhalt je Plan. Der Plan
-  // der Bergfreunde hat keine eigenen weiteren Termine und übernimmt die
-  // des gleichnamigen Plans der Chorgemeinschaft.
   const past = inDays(-20);
   const chorProbe = inDays(5);
   const bergProbe = inDays(2);
@@ -285,18 +338,22 @@ test('Termine: Probenpläne aus Inhalten übernehmen, Kurzfassung je Gruppe', as
     (1, 14, 'IV', '<p>${year}</p><p>${dayMonth(past)} Schmalkalden</p><p>${dayMonth(bergProbe)} Schmalkalden</p>', 1, 1, 1)`);
 
   await page.goto('admin/modul/termine?tab=import');
-  await expect(page.locator('#choir_subcat')).toHaveValue('9');
-  await expect(page.locator('#bergfreunde_subcat')).toHaveValue('14');
+  const chorId = sql("SELECT id FROM mod_termine_group WHERE slug = 'chor'");
+  const bergId = sql("SELECT id FROM mod_termine_group WHERE slug = 'bergfreunde'");
+  await page.selectOption(`#subcat_${chorId}`, '9');
+  await page.selectOption(`#subcat_${bergId}`, '14');
   await submit(page, 'input[name="legacy_import"]');
   await expect(page.locator('body')).toContainText('2 Pläne gelesen');
 
   expect(sql("SELECT COUNT(*) FROM mod_termine_event WHERE typ = 'probe'")).toBe('4');
   expect(sql(`SELECT ort FROM mod_termine_event WHERE datum = '${chorProbe}'`)).toBe('Möckers');
-  expect(sql("SELECT uhrzeit || '|' || titel || '|' || chor || bergfreunde FROM mod_termine_event WHERE typ = 'veranstaltung'"))
-    .toBe('16:00|Seniorenweihnachtsfeier in Möckers|11');
+  expect(sql("SELECT uhrzeit || '|' || titel FROM mod_termine_event WHERE typ = 'veranstaltung'"))
+    .toBe('16:00|Seniorenweihnachtsfeier in Möckers');
 
   // Ein zweiter Lauf legt nichts doppelt an
   await page.goto('admin/modul/termine?tab=import');
+  await page.selectOption(`#subcat_${chorId}`, '9');
+  await page.selectOption(`#subcat_${bergId}`, '14');
   await submit(page, 'input[name="legacy_import"]');
   expect(sql('SELECT COUNT(*) FROM mod_termine_event')).toBe('5');
 
@@ -306,6 +363,7 @@ test('Termine: Probenpläne aus Inhalten übernehmen, Kurzfassung je Gruppe', as
   await expect(kurz).toHaveCount(2);
   await expect(kurz.nth(0).locator('.probenplan-singstunde')).toHaveText(`Die nächste Singstunde ist am ${sentenceDate(chorProbe)} in Möckers`);
   await expect(kurz.nth(1).locator('.probenplan-singstunde')).toHaveText(`Die nächste Singstunde ist am ${sentenceDate(bergProbe)} in Schmalkalden`);
+  // Die Bergfreunde zeigen über "Veranstaltungen von" den Termin der Chorgemeinschaft
   for (const index of [0, 1]) {
     await expect(kurz.nth(index).locator('.probenplan-termin'))
       .toHaveText(`Nächster Termin ist am ${sentenceDate(fest)}: 16 Uhr: Seniorenweihnachtsfeier in Möckers.`);
@@ -315,9 +373,35 @@ test('Termine: Probenpläne aus Inhalten übernehmen, Kurzfassung je Gruppe', as
 
 test('Termine: ohne kommende Termine zeigt die Kurzfassung den Hinweis', async ({ page, request }) => {
   await enableModule(page, 'Termine');
+  exec("INSERT INTO mod_termine_group (name, slug) VALUES ('Bergfreunde', 'bergfreunde')");
   exec("UPDATE item SET content = '#probenplan_bergfreunde#' WHERE id = 2");
   const html = await (await request.get('index.php?item=2')).text();
   expect(html).toContain('Der aktuelle Probenplan erscheint hier in Kürze.');
+});
+
+test('Termine: Daten der Version 1.0 werden zu Gruppen', async ({ page }) => {
+  // Tabelle und Inhalt wie nach Version 1.0: feste Spalten chor und bergfreunde
+  exec(`CREATE TABLE mod_termine_event (id INTEGER PRIMARY KEY AUTOINCREMENT, typ TEXT NOT NULL DEFAULT 'probe',
+    datum TEXT NOT NULL, uhrzeit TEXT NOT NULL DEFAULT '20:00', ort TEXT NOT NULL DEFAULT '', titel TEXT NOT NULL DEFAULT '',
+    chor INTEGER NOT NULL DEFAULT 1, bergfreunde INTEGER NOT NULL DEFAULT 0)`);
+  exec(`INSERT INTO mod_termine_event (typ, datum, ort, chor, bergfreunde) VALUES
+    ('probe', '${inDays(2)}', 'Wernshausen', 1, 0), ('probe', '${inDays(3)}', 'Schmalkalden', 0, 1), ('probe', '${inDays(4)}', 'Möckers', 1, 1)`);
+
+  await enableModule(page, 'Termine');
+
+  expect(sql("SELECT group_concat(slug) FROM (SELECT slug FROM mod_termine_group ORDER BY sort)")).toBe('chor,bergfreunde');
+  expect(sql("SELECT COUNT(*) FROM mod_termine_event_group l JOIN mod_termine_group g ON g.id = l.grp WHERE g.slug = 'chor'")).toBe('2');
+  expect(sql("SELECT COUNT(*) FROM mod_termine_event_group l JOIN mod_termine_group g ON g.id = l.grp WHERE g.slug = 'bergfreunde'")).toBe('2');
+
+  // Ein neuer Termin gehört nicht wegen des alten Standardwerts zur Chorgemeinschaft
+  await page.goto('admin/modul/termine?new=yes');
+  await page.fill('#datum', inDays(6));
+  await page.fill('#ort', 'Möckers');
+  await submit(page, 'input[name="event"]');
+  await page.goto('admin/module');
+  await submit(page, page.locator('tr', { hasText: 'Termine' }).locator('input[value="Ausschalten"]'));
+  await submit(page, page.locator('tr', { hasText: 'Termine' }).locator('input[value="Einschalten"]'));
+  expect(sql('SELECT COUNT(*) FROM mod_termine_event_group')).toBe('4');
 });
 
 test('Ein ausgeschaltetes Modul lässt seinen Platzhalter als Text stehen', async ({ page, request }) => {
