@@ -278,6 +278,37 @@
         });
     }
 
+    /** "All" / "none" for a column of checkboxes in the import list. */
+    function initChecks(bar) {
+        var form = bar.closest('form');
+        var count = bar.querySelector('[data-check-count]');
+
+        function boxes(name) {
+            return form.querySelectorAll('input[type=checkbox][name^="' + name + '["]:not(:disabled)');
+        }
+        function update() {
+            var chosen = Array.prototype.filter.call(boxes('import'), function (box) {
+                return box.checked;
+            }).length;
+            count.textContent = chosen === 1 ? '1 Album gewählt' : chosen + ' Alben gewählt';
+        }
+
+        bar.hidden = false;
+        bar.addEventListener('click', function (event) {
+            var button = event.target.closest('[data-check]');
+            if (!button) {
+                return;
+            }
+            var value = button.getAttribute('data-value') === '1';
+            boxes(button.getAttribute('data-check')).forEach(function (box) {
+                box.checked = value;
+            });
+            update();
+        });
+        form.addEventListener('change', update);
+        update();
+    }
+
     function initQr(el) {
         if (typeof window.qrcode !== 'function') {
             return;
@@ -291,6 +322,7 @@
     function start() {
         document.querySelectorAll('[data-galerie-upload]').forEach(initUpload);
         document.querySelectorAll('[data-galerie-share]').forEach(initShare);
+        document.querySelectorAll('[data-galerie-checks]').forEach(initChecks);
         document.querySelectorAll('[data-galerie-qr]').forEach(initQr);
         document.querySelectorAll('[data-galerie-print]').forEach(function (button) {
             button.addEventListener('click', function () {

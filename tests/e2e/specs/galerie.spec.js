@@ -377,6 +377,22 @@ test('Altbestand: Ordner der bisherigen Galerie werden übernommen, ein zweiter 
   await expect(rows.filter({ hasText: 'Trauerfeier' }).locator('input[name^="intern"]')).toBeChecked();
   await expect(rows.filter({ hasText: 'Gero' }).locator('input[name^="intern"]')).not.toBeChecked();
 
+  // All / none for both columns; "none" leaves nothing to import
+  const checks = page.locator('[data-galerie-checks]');
+  await expect(checks.locator('[data-check-count]')).toHaveText('3 Alben gewählt');
+  await checks.locator('[data-check="import"][data-value="0"]').click();
+  await expect(page.locator('input[name^="import"]:checked')).toHaveCount(0);
+  await expect(checks.locator('[data-check-count]')).toHaveText('0 Alben gewählt');
+  await submit(page, 'input[name="legacy_import"]');
+  await expect(page.locator('body')).toContainText('Bitte mindestens ein Album markieren');
+  expect(sql('SELECT COUNT(*) FROM mod_galerie_album')).toBe('0');
+  await checks.locator('[data-check="intern"][data-value="1"]').click();
+  await expect(page.locator('input[name^="intern"]:checked')).toHaveCount(3);
+  await checks.locator('[data-check="intern"][data-value="0"]').click();
+  await rows.filter({ hasText: 'Trauerfeier' }).locator('input[name^="intern"]').check();
+  await checks.locator('[data-check="import"][data-value="1"]').click();
+  await expect(page.locator('input[name^="import"]:checked')).toHaveCount(3);
+
   await submit(page, 'input[name="legacy_import"]');
   await expect(page.locator('body')).toContainText('3 Alben angelegt, 4 Bilder übernommen');
   await expectNoPhpError(page);

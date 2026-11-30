@@ -502,6 +502,16 @@ final class Backend extends Controller
             . 'Ein zweiter Lauf setzt fort und legt nichts doppelt an. Vorgeschlagen als intern: Ordner mit „Trauer“ im Namen.</div>'
             . Html::formOpen($this->action(), ['tab' => 'import'])
             . Html::hidden('pfad', $path)
+            // Shown by galerie-admin.js; without JavaScript each box is ticked by hand
+            . '<div class="galerie-admin-checks" data-galerie-checks hidden>'
+            . '<span>Übernehmen:</span>'
+            . '<button type="button" class="btn btn-secondary btn-sm" data-check="import" data-value="1">Alle</button>'
+            . '<button type="button" class="btn btn-secondary btn-sm" data-check="import" data-value="0">Keine</button>'
+            . '<span>Intern:</span>'
+            . '<button type="button" class="btn btn-secondary btn-sm" data-check="intern" data-value="1">Alle</button>'
+            . '<button type="button" class="btn btn-secondary btn-sm" data-check="intern" data-value="0">Keine</button>'
+            . '<span class="field-hint" data-check-count aria-live="polite"></span>'
+            . '</div>'
             . Components::table(
                 [
                     ['label' => 'Übernehmen'],
@@ -542,7 +552,8 @@ final class Backend extends Controller
             }
             if ($base === null || $selected === []) {
                 Flash::error('Bitte mindestens ein Album markieren.');
-                $this->redirect(['tab' => 'import']);
+                // Back to the same folder, not to the default one
+                $this->redirect(['tab' => 'import', 'pfad' => Request::string('pfad', LegacyImport::DEFAULT_PATH)]);
             }
             $_SESSION[self::IMPORT_SESSION] = ['base' => $base, 'selected' => $selected, 'pictures' => 0, 'albums' => 0, 'errors' => []];
         }
