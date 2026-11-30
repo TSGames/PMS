@@ -476,3 +476,42 @@ test('Teilen vom Handy: in einen Inhalt einfügen läuft wie bisher über den Se
   await expect(page.locator('.share-image-row')).toHaveCount(1);
   await expect(page.locator('.share-image-name')).toContainText('inhalt');
 });
+
+test('Backup: Modul-Daten immer, Galerie-Bilder nur mit Haken', async ({ page }) => {
+  await enableGallery(page);
+  await createAlbum(page, 'Sicherung', '2026-10-01');
+  await upload(page, [makeImage(tmpFile('s.jpg'), 800, 600, 70)]);
+
+  const root = '/var/db';
+  const folders = () => fs.readdirSync(root).filter((name) => /^backup/.test(name))
+    .flatMap((dir) => fs.readdirSync(path.join(root, dir)).filter((name) => !name.includes('.')).map((name) => path.join(root, dir, name)));
+  const before = new Set(folders());
+  const created = () => folders().filter((folder) => !before.has(folder));
+
+  try {
+    await page.goto('admin/sicherungen');
+    const option = page.locator('input[name="with_files"]');
+    await expect(option).not.toBeChecked();
+    await expect(page.locator('.backup-files-option')).toContainText('Galerie-Bilder');
+
+    await submit(page, 'input[name="backup"]');
+    expect(created()).toHaveLength(1);
+    const plain = created()[0];
+    const dump = fs.readFileSync(path.join(plain, 'Database.sql'), 'utf8');
+    expect(dump).toContain('INSERT INTO mod_galerie_album');
+    expect(dump).toContain('INSERT INTO modules');
+    expect(fs.existsSync(path.join(plain, 'files'))).toBe(false);
+
+    await page.check('input[name="with_files"]');
+    await submit(page, 'input[name="backup"]');
+    const withFiles = created().find((folder) => folder !== plain);
+    const album = sql("SELECT id FROM mod_galerie_album WHERE title = 'Sicherung'");
+    const pictures = fs.readdirSync(path.join(withFiles, 'files', 'galerie', album));
+    expect(pictures.filter((name) => name.endsWith('.webp'))).toHaveLength(1);
+    expect(fs.readdirSync(path.join(withFiles, 'files', 'galerie', album, 'thumb'))).toHaveLength(1);
+  } finally {
+    for (const folder of created()) {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  }
+});

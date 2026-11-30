@@ -66,7 +66,7 @@ final class BackupController extends Controller
 
     private function createBackup(): void
     {
-        $result = do_export();
+        $result = do_export(Request::checkbox('with_files') === 1);
 
         if (is_array($result) && $result[0] === $result[1]) {
             Flash::success('Der Export aller Dateien war erfolgreich.');
@@ -140,6 +140,7 @@ final class BackupController extends Controller
             'Sicherungen der Datenbank und der Bilder, die neueste zuerst.',
             Html::formOpen($this->action())
             . '<input type="submit" name="backup" value="Neues Backup erstellen">'
+            . $this->filesOption()
             . Html::formClose()
         )
             . $this->hints()
@@ -209,12 +210,45 @@ final class BackupController extends Controller
         return [$parts[2] . '.' . $parts[1] . '.' . $parts[0], $parts[3] . ':' . $parts[4]];
     }
 
+    /**
+     * Opt-in for the files of modules (gallery pictures). Off by default:
+     * they can be large, and the backups lie on the same volume as they
+     * do, so a copy doubles their space without guarding against the loss
+     * of that volume. Only offered when there are such files.
+     */
+    private function filesOption(): string
+    {
+        $directory = \Pms\Module\Registry::siteFilesDirectory();
+        $bytes = is_dir($directory) ? (int)get_filesize($directory) : 0;
+        if ($bytes === 0) {
+            return '';
+        }
+        $free = @disk_free_space(is_dir(dirname($this->folder(''))) ? dirname($this->folder('')) : $directory);
+
+        return '<label class="backup-files-option">'
+            . Html::checkbox('with_files', false)
+            . ' Dateien der Module mitsichern (z. B. Galerie-Bilder, '
+            . Html::e(self::megabytes($bytes)) . ')'
+            . ($free !== false ? '<small>Frei auf dem Server: ' . Html::e(self::megabytes((int)$free)) . '</small>' : '')
+            . '</label>';
+    }
+
+    private static function megabytes(int $bytes): string
+    {
+        return $bytes >= 1073741824
+            ? number_format($bytes / 1073741824, 1, ',', '.') . ' GB'
+            : number_format($bytes / 1048576, 1, ',', '.') . ' MB';
+    }
+
     /** Was gesichert wird und was nicht. */
     private function hints(): string
     {
         return '<div class="notice notice-warn">' . Icons::render('info')
-            . '<span>Gesichert werden Kategorien, Inhalte, Variablen, Benutzer, Kommentare und Bewertungen '
-            . 'sowie die Bilder von Kategorien, Nutzern und Inhalten. '
+            . '<span>Gesichert werden Kategorien, Inhalte, Variablen, Benutzer, Kommentare und Bewertungen, '
+            . 'die Daten der Module (Termine, Mitglieder, Alben) '
+            . 'sowie die Bilder von Kategorien, Nutzern, Inhalten und Mitgliedern. '
+            . 'Die Dateien der Module (Galerie-Bilder) nur, wenn Sie es beim Anlegen ankreuzen: '
+            . 'Sie können groß sein und liegen auf demselben Speicher wie die Sicherungen. '
             . 'Von Hand eingefügte Bilder, Dateien und Download-Ziele sind nicht enthalten. '
             . 'Die ' . self::PROTECTED_RECENT . ' neuesten Sicherungen lassen sich hier nicht löschen; '
             . 'geschützte Sicherungen nur noch über FTP. Alle liegen im Ordner "backup". '

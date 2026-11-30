@@ -1800,6 +1800,22 @@ body.login-page {
     visibility: hidden;
 }
 
+/* Backup manager: opt-in for the files of modules */
+
+.backup-files-option {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-1) var(--s-2);
+    margin-top: var(--s-2);
+    font-size: 0.9rem;
+}
+
+.backup-files-option small {
+    flex-basis: 100%;
+    opacity: 0.75;
+}
+
 /* Wochenbericht */
 
 .push-actions {

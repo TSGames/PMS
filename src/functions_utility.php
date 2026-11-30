@@ -308,9 +308,17 @@ function header_def()
 
 	/**
 	 * Export database backup
+	 *
+	 * The tables of modules (prefix mod_, and the table "modules") are
+	 * always part of the dump - they are small and hold maintained data
+	 * (schedule, members, albums). The files of modules (gallery pictures,
+	 * see Module\Registry::siteFilesDirectory()) can be large and lie on
+	 * the same volume as the backups, so they are only copied on request.
+	 *
+	 * @param bool $with_module_files Also copy the files of modules
 	 * @return array Export result statistics
 	 */
-	function do_export()
+	function do_export($with_module_files=false)
 	{
 		ini_set("max_execution_time","3600");
 		global $pms_db_prefix;
@@ -337,6 +345,13 @@ function header_def()
 ";
 		
 		$result = $pms_db_connection->fetchAllObject($pms_db_connection->list_tables());
+		foreach($result as $r)
+			{
+			if(str_starts_with($r->name,$pms_db_prefix."mod_") || $r->name===$pms_db_prefix."modules")
+				{
+				$sys_tables[]=$r->name;
+			}
+		}
 		foreach($result as $r)
 			{
 			$tablename = $r->name;
@@ -403,10 +418,15 @@ function header_def()
 		$a[2]="images/user";
 		$a[3]="images/uploads";
 		$a[4]="template_files";
+		$a[5]="images/modules"; // portraits of the members module, small
 		$result=array(0,0);
 		for($i=0;$i<count($a);$i++)
 			{
 			copy_recrusive($a[$i],$backup_folder.$time."/".$a[$i],$result);
+		}
+		if($with_module_files)
+			{
+			copy_recrusive(\Pms\Module\Registry::siteFilesDirectory(),$backup_folder.$time."/files",$result);
 		}
 		$result[0]+=copy("/var/template/template.html",$backup_folder.$time."/template.html");
 		$result[1]++;

@@ -163,6 +163,9 @@ async function editorValue(page, name) {
 function resetDatabase() {
   waitForIdleServer();
   execFileSync('php', [path.join(REPO_ROOT, 'tests/mock/reset-db.php')], { stdio: 'pipe' });
+  // Files of modules (gallery pictures) belong to the database: a fresh
+  // database reuses the album ids, so old pictures would turn up again
+  require('fs').rmSync(path.join(REPO_ROOT, 'tests/.runtime/files'), { recursive: true, force: true });
 }
 
 /**

@@ -37,18 +37,24 @@ final class Registry
     }
 
     /**
-     * Where a module keeps files of this website (uploaded pictures and the
+     * Where modules keep files of this website (uploaded pictures and the
      * like): outside the webroot, on the database volume, one directory per
      * site database and table prefix. Not created here.
      */
-    public static function filesDirectory(string $module): string
+    public static function siteFilesDirectory(): string
     {
         global $db_databasename, $pms_db_prefix;
         $configured = getenv('PMS_FILES_DIR');
         $base = rtrim(is_string($configured) && $configured !== '' ? $configured : '/var/db/files', '/');
         $site = preg_replace('/[^A-Za-z0-9_-]/', '_', ((string)$db_databasename !== '' ? (string)$db_databasename : 'default') . (string)$pms_db_prefix);
 
-        return $base . '/' . $site . '/' . $module;
+        return $base . '/' . $site;
+    }
+
+    /** Files of one module on this website, see siteFilesDirectory(). */
+    public static function filesDirectory(string $module): string
+    {
+        return self::siteFilesDirectory() . '/' . $module;
     }
 
     /** Ids double as directory name, table name part and address part. */
