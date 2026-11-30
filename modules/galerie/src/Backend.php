@@ -445,11 +445,11 @@ final class Backend extends Controller
                         'name' => 'page',
                         'hint' => 'Dorthin führt der QR-Link nach dem Freischalten.',
                     ])
-                    . Form::field('Größe je Bild (KB)', Html::input('max_kb', Albums::maxKilobytes(), ['id' => 'max_kb', 'type' => 'number', 'min' => Albums::MIN_KB, 'max' => Albums::MAX_KB]), [
+                    . Form::field('Größe je Bild (KB)', Html::input('max_kb', Albums::maxKilobytes(), ['id' => 'max_kb', 'type' => 'number', 'min' => Albums::MIN_KB, 'max' => Albums::MAX_KB])
+                        . self::sizeTable(), [
                         'name' => 'max_kb',
-                        'hint' => Albums::MIN_KB . ' bis ' . Albums::MAX_KB . ' KB, Standard ' . Albums::DEFAULT_MAX_KB . '. Weniger kostet Auflösung, nicht Qualität: '
-                            . 'Ein detailreiches Handyfoto hat bei 30 KB etwa 670 Pixel Breite, bei 50 KB 940, bei 75 KB 1230, bei 100 KB 1670. '
-                            . 'Gilt für neue Bilder; vorhandene bleiben, wie sie sind.',
+                        'hint' => Albums::MIN_KB . ' bis ' . Albums::MAX_KB . ' KB, Standard ' . Albums::DEFAULT_MAX_KB . '. Weniger kostet Auflösung, nicht Qualität. '
+                            . 'Gilt für neue Bilder und den Import; vorhandene bleiben, wie sie sind.',
                     ])
                     . Form::field('Warnschwelle Speicher (MB)', Html::input('quota_mb', Albums::quotaMb(), ['id' => 'quota_mb', 'type' => 'number', 'min' => 1]), [
                         'name' => 'quota_mb',
@@ -661,6 +661,29 @@ final class Backend extends Controller
         return '<link rel="stylesheet" href="' . Registry::assetUrl($manifest, 'galerie-admin.css') . '">'
             . '<script defer src="' . Registry::assetUrl($manifest, 'qrcode.js') . '"></script>'
             . '<script defer src="' . Registry::assetUrl($manifest, 'galerie-admin.js') . '"></script>';
+    }
+
+    /**
+     * Rough guide for the size limit, measured with photos of a choir
+     * website (width x height in pixels after shrinking).
+     */
+    private static function sizeTable(): string
+    {
+        $rows = [
+            [30, '670 × 320', '530 × 400', '800 × 600', '31.000'],
+            [50, '940 × 450', '680 × 510', '800 × 600', '19.500'],
+            [75, '1230 × 590', '800 × 600', '800 × 600', '13.400'],
+            [100, '1670 × 810', '800 × 600', '800 × 600', '10.100'],
+            [150, '2120 × 1020', '800 × 600', '800 × 600', '6.800'],
+        ];
+        $current = Albums::maxKilobytes();
+        $html = '<table class="galerie-size-table"><thead><tr><th>Grenze</th><th>Handyfoto</th><th>Gruppenfoto 800 × 600</th>'
+            . '<th>Altes Galeriebild</th><th>Bilder je GB</th></tr></thead><tbody>';
+        foreach ($rows as [$kb, $phone, $group, $old, $perGb]) {
+            $html .= '<tr' . ($kb === $current ? ' class="is-current"' : '') . '><td>' . $kb . ' KB</td><td>' . $phone . '</td><td>'
+                . $group . '</td><td>' . $old . '</td><td>' . $perGb . '</td></tr>';
+        }
+        return $html . '</tbody></table>';
     }
 
     public static function size(int $bytes): string

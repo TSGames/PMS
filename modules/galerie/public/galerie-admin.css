@@ -53,3 +53,9 @@
     .galerie-access-card .form-actions { display: none; }
     .galerie-qr { width: 7cm; }
 }
+
+.galerie-size-table { margin-top: 8px; border-collapse: collapse; font-size: 0.85em; }
+.galerie-size-table th, .galerie-size-table td { padding: 3px 10px 3px 0; text-align: left; white-space: nowrap; }
+.galerie-size-table th { font-weight: 600; }
+.galerie-size-table tr.is-current td { font-weight: 700; }
+@media (max-width: 600px) { .galerie-size-table { display: block; overflow-x: auto; } }
