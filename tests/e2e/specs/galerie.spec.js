@@ -127,6 +127,26 @@ test('Hochgeladene Bilder werden auf höchstens 75 KB und 3 Megapixel verkleiner
   expect((await request.get(`module.php?m=galerie&e=bild&id=${id}&t=1`)).headers()['content-type']).toBe('image/webp');
 });
 
+test('Die Größe je Bild ist einstellbar; weniger Platz kostet Auflösung, nicht Qualität', async ({ page }) => {
+  await enableGallery(page);
+  await page.goto('admin/modul/galerie?tab=access');
+  await expect(page.locator('#max_kb')).toHaveValue('75');
+  await page.fill('#max_kb', '5');
+  await submit(page, 'input[name="access_settings"]');
+  await expect(page.locator('#max_kb')).toHaveValue('20'); // clamped to the minimum
+  await page.fill('#max_kb', '30');
+  await submit(page, 'input[name="access_settings"]');
+  await expect(page.locator('#max_kb')).toHaveValue('30');
+
+  const album = await createAlbum(page, 'Klein', '2026-11-01');
+  await expect(page.locator('.galerie-drop small')).toContainText('höchstens 30 KB');
+  await upload(page, [makeImage(tmpFile('gross.jpg'), 4000, 3000, 80)]);
+  const [bytes, width] = sql(`SELECT bytes || ',' || width FROM mod_galerie_picture WHERE album = ${album}`).split(',').map(Number);
+  expect(bytes).toBeLessThanOrEqual(30 * 1024);
+  expect(width).toBeLessThan(2000);
+  expect(Number(sql(`SELECT width FROM mod_galerie_picture WHERE album = ${album}`))).toBeGreaterThan(200);
+});
+
 test('Bildunterschrift, Titelbild, Reihenfolge und Löschen mit Rückfrage', async ({ page }) => {
   await enableGallery(page);
   const album = await createAlbum(page, 'Konzert', '2026-05-01');

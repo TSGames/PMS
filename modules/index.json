@@ -3,10 +3,10 @@
         {
             "id": "galerie",
             "name": "Galerie",
-            "version": "1.1.1",
-            "description": "Fotoalben, öffentlich oder nur mit Zugangscode (auch als QR-Link); Bilder werden beim Hochladen auf höchstens 75 KB verkleinert. Lightbox mit Wischgesten.",
+            "version": "1.2.0",
+            "description": "Fotoalben, öffentlich oder nur mit Zugangscode (auch als QR-Link); Bilder werden beim Hochladen verkleinert (Standard höchstens 75 KB, einstellbar). Lightbox mit Wischgesten.",
             "files": {
-                "module.php": "36779e4ed142e57c947aa5f37cb1e32385b30fc92924d80e3414607bd34ef0db",
+                "module.php": "a5145ccbf8bede54045fd0ae579ab9ae3e0326aa491a47beaed07fc4113eae06",
                 "public/galerie-admin.css": "ce5f61aae6d1616282f40e2a861496788850280f3d85b5daf3764cac8cfb1010",
                 "public/galerie-admin.js": "b4ea68cec2a9d7f71e33a1a4158d5620063e809047914ebd0eb44693187369ea",
                 "public/galerie.css": "09fc9644ce8cd5d0fee52d817e234902a7673498f8fe992fc8992cb534fba0b1",
@@ -16,12 +16,12 @@
                 "public/qrcode.js": "78de0f56a49caff7875c96a18edebbc9fe4ea89c7eff4ef220dd889845936cc9",
                 "schema.sql": "5ba37e8d7626fb1511af5586761bf34918a331b954b26dace3ce3e056366fada",
                 "src/Access.php": "b76d8a26bb3e4b59858304c72abe17c5160b889b39e52ef9e5d7f3298ed49f8d",
-                "src/Albums.php": "fcebe3e3a7e7846bfdbcb15c2bdb0ee34aecde3993dcec072e5825fa4cb165a9",
+                "src/Albums.php": "8141ee96ebd9cbc37465a1094cee7da36a897fca5150c612748016ae72111415",
                 "src/Api.php": "245804b369b0b2a553a8c3abee84924f4d309845ec335b8eefef7f8359cf3bff",
-                "src/Backend.php": "d9820b09e5838f54087a63a540d28d03e63ac5a5a3279ab8d69d0884fe88dcb8",
+                "src/Backend.php": "c8a71f1672eab40bb6cb7980dd9379c7fa2c4ff113c054be96e86f4e536c0308",
                 "src/Front.php": "f755c31e0226fad4789377de0b9bad98df36f0e4ac4a35e22e1a9bbf1ca4c796",
                 "src/LegacyImport.php": "7a0889eeb98020ba8678d41d9a6e3ff8b9054d2dd34a0f477b7c1195ee1100e0",
-                "src/Share.php": "296393ce6bdb06fd1189796ace571d4a4f36ba91860df46865885ec60a97e898",
+                "src/Share.php": "6d2de554b6e08c2e8bf7240aa669e8f1d742048256c458d094380f0db5bfd551",
                 "src/View.php": "d3c2d642617bc6b4243204e8a649a602995d830743d3dc524c332b181ddcd765"
             }
         },

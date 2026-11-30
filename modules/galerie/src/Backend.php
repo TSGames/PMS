@@ -23,7 +23,7 @@ use Pms\Support\Request;
  */
 final class Backend extends Controller
 {
-    private const TABS = ['albums' => 'Alben', 'access' => 'Zugang', 'import' => 'Altbestand übernehmen'];
+    private const TABS = ['albums' => 'Alben', 'access' => 'Zugang & Einstellungen', 'import' => 'Altbestand übernehmen'];
 
     /** Session key: folder and selection of a running import. */
     private const IMPORT_SESSION = 'mod_galerie_import';
@@ -182,10 +182,10 @@ final class Backend extends Controller
             . '<div class="galerie-upload" data-galerie-upload'
             . ' data-url="' . Html::e(Registry::adminEndpointUrl('galerie', 'upload')) . '"'
             . ' data-album="' . $id . '" data-token="' . Html::e(Csrf::token()) . '"'
-            . ' data-max-bytes="' . Albums::MAX_BYTES . '" data-max-pixels="' . Albums::MAX_PIXELS . '">'
+            . ' data-max-bytes="' . Albums::maxBytes() . '" data-max-pixels="' . Albums::MAX_PIXELS . '">'
             . '<label class="galerie-drop"><input type="file" accept="image/*" multiple>'
             . '<span>Bilder wählen oder hierher ziehen</span>'
-            . '<small>Jedes Bild wird auf höchstens 75 KB und 3 Megapixel verkleinert.</small></label>'
+            . '<small>Jedes Bild wird auf höchstens ' . Albums::maxKilobytes() . ' KB und 3 Megapixel verkleinert.</small></label>'
             . '<ol class="galerie-progress" aria-live="polite"></ol>'
             . '</div></div></div>';
 
@@ -322,7 +322,7 @@ final class Backend extends Controller
         $total = Albums::totalBytes();
         $quota = Albums::quotaMb() * 1024 * 1024;
         $usage = '<div class="notice' . ($total > $quota ? ' notice-warn' : '') . '">Speicher: ' . self::size($total)
-            . ' von ' . self::size($quota) . ' (Warnschwelle, unter „Zugang“ einstellbar)'
+            . ' von ' . self::size($quota) . ' (Warnschwelle, unter „Zugang & Einstellungen“ einstellbar)'
             . ($total > $quota ? ' - die Warnschwelle ist überschritten.' : '') . '</div>';
 
         $filter = '<form class="galerie-admin-filter" method="get" action="' . Html::e($this->url()) . '">'
@@ -389,6 +389,8 @@ final class Backend extends Controller
         if ($this->checkToken()) {
             Albums::setSetting('page', (string)max(0, Request::int('page')));
             Albums::setSetting('quota_mb', (string)max(0, Request::int('quota_mb')));
+            $kb = Request::int('max_kb');
+            Albums::setSetting('max_kb', (string)max(Albums::MIN_KB, min(Albums::MAX_KB, $kb > 0 ? $kb : Albums::DEFAULT_MAX_KB)));
             Flash::success('Einstellungen gespeichert.');
         }
         $this->redirect(['tab' => 'access']);
@@ -443,6 +445,12 @@ final class Backend extends Controller
                         'name' => 'page',
                         'hint' => 'Dorthin führt der QR-Link nach dem Freischalten.',
                     ])
+                    . Form::field('Größe je Bild (KB)', Html::input('max_kb', Albums::maxKilobytes(), ['id' => 'max_kb', 'type' => 'number', 'min' => Albums::MIN_KB, 'max' => Albums::MAX_KB]), [
+                        'name' => 'max_kb',
+                        'hint' => Albums::MIN_KB . ' bis ' . Albums::MAX_KB . ' KB, Standard ' . Albums::DEFAULT_MAX_KB . '. Weniger kostet Auflösung, nicht Qualität: '
+                            . 'Ein detailreiches Handyfoto hat bei 30 KB etwa 670 Pixel Breite, bei 50 KB 940, bei 75 KB 1230, bei 100 KB 1670. '
+                            . 'Gilt für neue Bilder; vorhandene bleiben, wie sie sind.',
+                    ])
                     . Form::field('Warnschwelle Speicher (MB)', Html::input('quota_mb', Albums::quotaMb(), ['id' => 'quota_mb', 'type' => 'number', 'min' => 1]), [
                         'name' => 'quota_mb',
                         'hint' => 'Darüber erscheint in der Albenliste ein Hinweis. Hochladen bleibt möglich.',
@@ -459,7 +467,7 @@ final class Backend extends Controller
     private function importPage(): string
     {
         $path = Request::string('pfad', LegacyImport::DEFAULT_PATH);
-        $html = Components::pageHeader('Galerie', 'Übernimmt die Alben der bisherigen Galerie (bilder/index.php). Jedes Bild wird dabei auf höchstens 75 KB verkleinert; die Originale bleiben unverändert liegen.')
+        $html = Components::pageHeader('Galerie', 'Übernimmt die Alben der bisherigen Galerie (bilder/index.php). Jedes Bild wird dabei auf höchstens ' . Albums::maxKilobytes() . ' KB verkleinert; die Originale bleiben unverändert liegen.')
             . $this->assets()
             . $this->tabs('import')
             . '<form class="galerie-admin-filter" method="get" action="' . Html::e($this->url()) . '">'

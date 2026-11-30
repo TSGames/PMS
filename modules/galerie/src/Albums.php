@@ -20,8 +20,10 @@ final class Albums
     public const SETTING = 'mod_galerie_setting';
     public const ATTEMPT = 'mod_galerie_attempt';
 
-    /** Stored picture: at most 75 KB and 3 megapixels. */
-    public const MAX_BYTES = 76800;
+    /** Stored picture: at most 3 megapixels and maxKilobytes() (default 75 KB). */
+    public const DEFAULT_MAX_KB = 75;
+    public const MIN_KB = 20;
+    public const MAX_KB = 500;
     public const MAX_PIXELS = 3_000_000;
 
     /** Thumbnail: 250 px long edge, 3 KB aimed at, 5 KB for detailed pictures. */
@@ -106,6 +108,22 @@ final class Albums
     {
         $row = Db::first('SELECT COALESCE(SUM(bytes + thumb_bytes), 0) AS total FROM ' . Db::table(self::PICTURE));
         return (int)($row->total ?? 0);
+    }
+
+    /**
+     * Size limit per picture, set under "Zugang" (setting max_kb). A lower
+     * limit costs resolution rather than quality: below the quality floor
+     * ImageShrink shrinks the edges instead.
+     */
+    public static function maxKilobytes(): int
+    {
+        $kb = (int)self::setting('max_kb');
+        return $kb > 0 ? max(self::MIN_KB, min(self::MAX_KB, $kb)) : self::DEFAULT_MAX_KB;
+    }
+
+    public static function maxBytes(): int
+    {
+        return self::maxKilobytes() * 1024;
     }
 
     public static function quotaMb(): int
@@ -209,7 +227,7 @@ final class Albums
             return $image;
         }
 
-        $main = ImageShrink::encode($image, self::MAX_BYTES, self::MAX_PIXELS);
+        $main = ImageShrink::encode($image, self::maxBytes(), self::MAX_PIXELS);
         $thumb = ImageShrink::encode($image, self::THUMB_MAX_BYTES, self::MAX_PIXELS, self::THUMB_EDGE, 10, self::THUMB_TARGET_BYTES, 20);
         $color = ImageShrink::averageColor($image);
 

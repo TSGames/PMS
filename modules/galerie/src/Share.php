@@ -33,7 +33,7 @@ final class Share
             . ' data-album-url="' . Html::e(Registry::adminEndpointUrl('galerie', 'album')) . '"'
             . ' data-edit-url="' . Html::e(Html::url('mod_galerie', ['edit' => 0])) . '"'
             . ' data-token="' . Html::e(Csrf::token()) . '"'
-            . ' data-max-bytes="' . Albums::MAX_BYTES . '" data-max-pixels="' . Albums::MAX_PIXELS . '">'
+            . ' data-max-bytes="' . Albums::maxBytes() . '" data-max-pixels="' . Albums::MAX_PIXELS . '">'
             . '<label class="galerie-share-field">Album <select data-album>' . $options . '</select></label>'
             . '<div class="galerie-share-new" data-new-album>'
             . '<label class="galerie-share-field">Titel <input type="text" data-title maxlength="120"></label>'
@@ -41,7 +41,7 @@ final class Share
             . '<label><input type="checkbox" data-intern> Intern: nur mit Zugangscode sichtbar</label>'
             . '</div>'
             . '<button type="button" data-start>In die Galerie hochladen</button>'
-            . '<p class="field-hint">Jedes Bild wird auf höchstens 75 KB und 3 Megapixel verkleinert.</p>'
+            . '<p class="field-hint">Jedes Bild wird auf höchstens ' . Albums::maxKilobytes() . ' KB und 3 Megapixel verkleinert.</p>'
             . '<ol class="galerie-progress" aria-live="polite"></ol>'
             . '</div>'
             . '<script defer src="' . Registry::assetUrl($manifest, 'galerie-admin.js') . '"></script>';

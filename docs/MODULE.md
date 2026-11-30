@@ -137,7 +137,11 @@ Fotoalben, je Album **öffentlich** oder **intern**. Bilder werden beim
 Hochladen auf höchstens **75 KB** und **3 Megapixel** verkleinert
 (WebP), dazu ein Vorschaubild mit 250 Pixeln (Ziel 3 KB, höchstens 5 KB).
 Detailreiche Fotos werden dabei eher kleiner als 3 Megapixel, damit die
-Qualität nicht absackt. Die Dateien liegen außerhalb des Webroots unter
+Qualität nicht absackt. Die Größe je Bild lässt sich unter „Zugang &
+Einstellungen“ zwischen 20 und 500 KB einstellen; weniger kostet
+Auflösung, nicht Qualität (ein detailreiches Handyfoto: 30 KB ≈ 670,
+50 KB ≈ 940, 75 KB ≈ 1230, 100 KB ≈ 1670 Pixel breit). Die Einstellung gilt
+für neue Bilder. Die Dateien liegen außerhalb des Webroots unter
 `/var/db/files/<website>/galerie` (Datenbank-Volume) und kommen nur über
 `module.php?m=galerie&e=bild` zum Browser, der die Sichtbarkeit prüft.
 
@@ -158,7 +162,7 @@ noch einmal mit denselben Grenzen. HEIC-Bilder kann der Browser nicht
 lesen, sie werden mit einem Hinweis abgelehnt.
 
 **Interne Alben** erscheinen ohne Zugang nirgends, auch nicht in Anzahl
-oder Jahresliste; ihre Bildadressen liefern 404. Unter „Zugang“ wird ein
+oder Jahresliste; ihre Bildadressen liefern 404. Unter „Zugang & Einstellungen“ wird ein
 gemeinsamer Code festgelegt (eigener oder zufälliger). Daneben stehen der
 Link und ein QR-Code zum Drucken: Wer ihn öffnet, sieht die internen Alben
 auf diesem Gerät ein Jahr lang, die Adresse enthält danach keinen Code
