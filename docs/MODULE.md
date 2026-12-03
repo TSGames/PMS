@@ -56,6 +56,18 @@ Proben und Veranstaltungen mit Datum, Uhrzeit (optional), Ort und den
 Gruppen, die sie betreffen. Nur Veranstaltungen tragen einen Titel.
 „Duplizieren“ legt denselben Termin eine Woche später an.
 
+**Wiederholen:** Beim Anlegen lässt sich ein Termin wiederholen: alle
+N Wochen oder Tage, monatlich am selben Tag (der 31. wird in kürzeren
+Monaten zum Monatsletzten) oder monatlich am selben Wochentag (z. B. jeden
+2. Freitag; ein 5. Wochentag gilt als der letzte), jeweils bis zu einem
+Enddatum (höchstens 200 Termine und 5 Jahre). Vor dem Speichern zeigt eine
+Liste jeden einzelnen Termin; was es schon gibt (gleicher Tag, Typ und Ort
+bzw. Titel), ist nicht angehakt. Angelegt wird nur, was angehakt ist, und
+zwar als eigenständige Termine - eine Regel bleibt nicht gespeichert.
+
+In der Liste lassen sich Termine markieren („Alle“/„Keine“) und gemeinsam
+löschen; vorher werden sie noch einmal aufgezählt.
+
 Die Liste im Backend filtert nach Zeitraum, Typ und Gruppe; unter Gruppe
 findet „– ohne Gruppe –“ auch Termine, deren Gruppe gelöscht wurde. Unter
 „Fehlende Angabe“ stehen Termine ohne Gruppe, ohne Ort, ohne Uhrzeit (auch

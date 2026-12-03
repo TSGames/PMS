@@ -6,7 +6,7 @@
 return [
     'id' => 'termine',
     'name' => 'Termine',
-    'version' => '1.7.0',
+    'version' => '1.8.0',
     'description' => 'Proben und Veranstaltungen für beliebig viele Gruppen; nächste Termine, Liste, Monatskalender, Druckansicht und Kurzfassung je Gruppe für die Website.',
     'icon' => 'calendar',
     'controller' => \Pms\Modules\Termine\Backend::class,

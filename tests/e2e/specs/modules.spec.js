@@ -540,7 +540,7 @@ test('Termine: Filter finden Einträge ohne Gruppe und mit fehlenden Angaben', a
   // 1: group with default time; 2: only a deleted group; 3: no group; 4/5: group 1
   exec('INSERT INTO mod_termine_event_group (event, grp) VALUES (1, 1), (2, 99), (4, 1), (5, 1)');
 
-  const shown = () => page.locator('table.data-table tbody tr td:nth-child(4)').allTextContents();
+  const shown = () => page.locator('table.data-table tbody tr td:nth-child(5)').allTextContents();
   await page.goto('admin/modul/termine');
 
   await selectFilter(page, 'gruppe', '-1');
@@ -557,6 +557,81 @@ test('Termine: Filter finden Einträge ohne Gruppe und mit fehlenden Angaben', a
   await selectFilter(page, 'fehlt', 'titel');
   expect((await shown()).map((t) => t.trim())).toEqual(['Halle']);
   await expectNoPhpError(page);
+});
+
+test('Termine: Wiederholung legt nach Bestätigung jeden Termin einzeln an', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  exec("INSERT INTO mod_termine_group (id, name, slug) VALUES (1, 'Chorgemeinschaft', 'chor')");
+  const start = inDays(7);
+  const iso = (days) => new Date(new Date(start + 'T12:00:00Z').getTime() + days * 864e5).toISOString().slice(0, 10);
+  // Already there: the second date
+  exec(`INSERT INTO mod_termine_event (typ, datum, uhrzeit, ort) VALUES ('probe', '${iso(14)}', '', 'Möckers')`);
+
+  await page.goto('admin/modul/termine?new=yes');
+  await page.fill('#datum', start);
+  await page.fill('#uhrzeit', '19:30');
+  await page.fill('#ort', 'Möckers');
+  await page.getByLabel('Chorgemeinschaft').check();
+  await page.selectOption('#wiederholung', 'wochen');
+  await page.fill('#alle', '2');
+  await page.fill('#bis', iso(56));
+  await submit(page, 'input[name="event"]');
+
+  // Every date, the existing one not ticked
+  await expect(page.locator('h1, h2').first()).toContainText('Wiederholung prüfen');
+  await expect(page.locator('body')).toContainText('Alle 2 Wochen');
+  const rows = page.locator('table.data-table tbody tr');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(1)).toContainText('Schon vorhanden');
+  await expect(rows.nth(1).locator('input[type=checkbox]')).not.toBeChecked();
+  await expect(page.locator('[data-bulk-count]')).toHaveText('4 angehakt');
+  expect(sql('SELECT COUNT(*) FROM mod_termine_event')).toBe('1');
+
+  // Back into the form keeps the values
+  await submit(page, 'input[name="series_edit"]');
+  await expect(page.locator('#wiederholung')).toHaveValue('wochen');
+  await expect(page.locator('#bis')).toHaveValue(iso(56));
+  await submit(page, 'input[name="event"]');
+
+  // One date unticked by hand
+  await rows.nth(4).locator('input[type=checkbox]').uncheck();
+  await submit(page, 'input[name="series_create"]');
+  await expect(page.locator('body')).toContainText('3 Termine angelegt.');
+  expect(sql("SELECT COUNT(*) FROM mod_termine_event WHERE uhrzeit = '19:30'")).toBe('3');
+  expect(sql(`SELECT group_concat(datum) FROM (SELECT datum FROM mod_termine_event WHERE uhrzeit = '19:30' ORDER BY datum)`)).toBe([iso(0), iso(28), iso(42)].join(','));
+  expect(sql("SELECT COUNT(*) FROM mod_termine_event_group WHERE grp = 1")).toBe('3');
+
+  // An end date before the start is refused in the form
+  await page.goto('admin/modul/termine?new=yes');
+  await page.fill('#datum', start);
+  await page.fill('#ort', 'Möckers');
+  await page.selectOption('#wiederholung', 'wochen');
+  await page.fill('#bis', iso(-7));
+  await submit(page, 'input[name="event"]');
+  await expect(page.locator('body')).toContainText('Das Ende der Wiederholung liegt vor dem ersten Termin.');
+});
+
+test('Termine: mehrere markieren und mit Rückfrage löschen', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  const d = inDays(3);
+  exec(`INSERT INTO mod_termine_event (id, typ, datum, ort) VALUES (1, 'probe', '${d}', 'A'), (2, 'probe', '${d}', 'B'), (3, 'probe', '${d}', 'C')`);
+  exec("INSERT INTO mod_termine_group (id, name, slug) VALUES (1, 'Chor', 'chor')");
+  exec('INSERT INTO mod_termine_event_group (event, grp) VALUES (1, 1), (2, 1)');
+
+  await page.goto('admin/modul/termine');
+  await submit(page, 'input[name="events_delete"]');
+  await expect(page.locator('body')).toContainText('Bitte markieren Sie zuerst');
+
+  await page.locator('[data-bulk-value="1"]').click();
+  await page.locator('input[name="select[]"][value="3"]').uncheck();
+  await expect(page.locator('[data-bulk-count]')).toHaveText('2 angehakt');
+  await submit(page, 'input[name="events_delete"]');
+  await expect(page.locator('body')).toContainText('Diese 2 Termine löschen?');
+  expect(sql('SELECT COUNT(*) FROM mod_termine_event')).toBe('3');
+  await submit(page, 'input[name="confirm_delete"]');
+  await expect(page.locator('body')).toContainText('2 Termine gelöscht.');
+  expect(sql('SELECT group_concat(ort) FROM mod_termine_event')).toBe('C');
+  expect(sql('SELECT COUNT(*) FROM mod_termine_event_group')).toBe('0');
 });
 
 test('Termine: XLSX-Import weist ungültige Dateien ab', async ({ page }) => {

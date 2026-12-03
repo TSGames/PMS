@@ -48,10 +48,26 @@ final class Backend extends Controller
     #[\Override]
     public function handle(): string
     {
+        if (Request::submitted('series_edit')) {
+            // Back from the series confirmation into the form, values kept
+            return $this->eventForm($this->eventInput()[2]);
+        }
         if (Request::submitted('event')) {
-            $entered = $this->saveEvent();
-            if ($entered !== null) {
-                return $this->eventForm($entered);
+            $page = $this->saveEvent();
+            if ($page !== null) {
+                return $page;
+            }
+        }
+        if (Request::submitted('series_create')) {
+            $page = $this->createSeries();
+            if ($page !== null) {
+                return $page;
+            }
+        }
+        if (Request::submitted('events_delete')) {
+            $page = $this->confirmEventsDelete();
+            if ($page !== null) {
+                return $page;
             }
         }
         if (Request::submitted('group')) {
@@ -142,13 +158,14 @@ final class Backend extends Controller
     // Entries
     // -----------------------------------------------------------------
 
-    /** @return object|null The entered values if nothing was saved */
-    private function saveEvent(): ?object
+    /**
+     * The entered entry, checked; problems go to Errors.
+     *
+     * @return array{0: array{typ: string, datum: string, uhrzeit: string, ort: string, titel: string}, 1: list<int>, 2: object}
+     *         stored values, group ids, entered values for the form
+     */
+    private function eventInput(): array
     {
-        if (!$this->checkToken()) {
-            return null;
-        }
-
         $id = Request::int('id');
         $type = Request::string('typ');
         $date = Request::string('datum');
@@ -163,7 +180,8 @@ final class Backend extends Controller
             // Only events carry a title
             'titel' => $type === 'veranstaltung' ? Request::string('titel') : '',
         ];
-        $entered = (object)(['id' => $id, 'datum' => $date, 'uhrzeit' => $time, 'groups' => $groups] + $data);
+        $entered = (object)(['id' => $id, 'datum' => $date, 'uhrzeit' => $time, 'groups' => $groups,
+            'wiederholung' => Request::string('wiederholung'), 'alle' => Request::int('alle', 1), 'bis' => Request::string('bis')] + $data);
 
         if (!isset(Events::TYPES[$type])) {
             Errors::add('typ', 'Bitte wählen Sie Probe oder Veranstaltung.');
@@ -185,25 +203,223 @@ final class Backend extends Controller
         } elseif (mb_strlen($data['titel']) > 200) {
             Errors::add('titel', 'Der Titel darf höchstens 200 Zeichen lang sein.');
         }
+
+        return [$data, $groups, $entered];
+    }
+
+    /**
+     * The dates of the requested series, or null without repetition. A
+     * problem goes to Errors (field "bis").
+     *
+     * @param array{datum: string} $data
+     * @return list<string>|null
+     */
+    private function seriesDates(array $data, object $entered): ?array
+    {
+        if ((int)$entered->id > 0 || (string)$entered->wiederholung === '' || $data['datum'] === '') {
+            return null;
+        }
+        $dates = Series::dates($data['datum'], (string)$entered->bis, (int)$entered->alle, (string)$entered->wiederholung);
+        if (is_string($dates)) {
+            Errors::add('bis', $dates);
+            return null;
+        }
+        return $dates;
+    }
+
+    /** @return string|null The page to show if nothing was saved */
+    private function saveEvent(): ?string
+    {
+        if (!$this->checkToken()) {
+            return null;
+        }
+
+        [$data, $groups, $entered] = $this->eventInput();
+        $id = (int)$entered->id;
+        $dates = $this->seriesDates($data, $entered);
         if (Errors::has()) {
-            return $entered;
+            return $this->eventForm($entered);
+        }
+        if ($dates !== null) {
+            return $this->seriesConfirmation($data, $entered, $dates);
         }
 
         if ($id > 0) {
             $saved = Db::update(Events::TABLE, $id, $data);
         } else {
-            // Columns of version 1.0, see schema.sql
-            $id = Db::insert(Events::TABLE, $data + ['chor' => 0, 'bergfreunde' => 0]);
+            $id = self::insertEvent($data);
             $saved = $id > 0;
         }
         if (!$saved) {
             Flash::error('Der Termin konnte nicht gespeichert werden.');
-            return $entered;
+            return $this->eventForm($entered);
         }
 
         Events::setGroups($id, $groups);
         Flash::success('Termin gespeichert.');
         $this->redirect();
+    }
+
+    /** @param array{typ: string, datum: string, uhrzeit: string, ort: string, titel: string} $data */
+    private static function insertEvent(array $data): int
+    {
+        // Columns of version 1.0, see schema.sql
+        return Db::insert(Events::TABLE, $data + ['chor' => 0, 'bergfreunde' => 0]);
+    }
+
+    /**
+     * Every date of a series before anything is stored: ticked unless the
+     * same entry already exists.
+     *
+     * @param array{typ: string, datum: string, uhrzeit: string, ort: string, titel: string} $data
+     * @param list<string> $dates
+     * @param list<string>|null $chosen Ticked dates (after a failed submit)
+     */
+    private function seriesConfirmation(array $data, object $entered, array $dates, ?array $chosen = null): string
+    {
+        $status = Series::check($dates, $data['typ'], $data['ort'], $data['titel']);
+        $what = $data['typ'] === 'veranstaltung' ? $data['titel'] : $data['ort'];
+
+        $rows = [];
+        $new = 0;
+        foreach ($dates as $date) {
+            $exists = $status[$date]['exists'] ?? false;
+            $ticked = $chosen !== null ? in_array($date, $chosen, true) : !$exists;
+            $new += $exists ? 0 : 1;
+            $rows[] = [
+                '<input type="checkbox" name="dates[]" value="' . Html::e($date) . '"' . ($ticked ? ' checked' : '') . ' aria-label="Anlegen">',
+                Html::e(Events::longDate($date)),
+                $data['uhrzeit'] === '' ? '' : Html::e($data['uhrzeit']) . ' Uhr',
+                Html::e($what),
+                $exists ? Components::chip('Schon vorhanden', 'warn')
+                    : (($status[$date]['note'] ?? '') !== '' ? Components::chip('Ähnlich', 'accent') . ' ' . Html::e($status[$date]['note']) : Components::chip('Neu', 'ok')),
+            ];
+        }
+
+        $hidden = Html::hidden('id', 0)
+            . Html::hidden('typ', $data['typ'])
+            . Html::hidden('datum', $data['datum'])
+            . Html::hidden('uhrzeit', (string)$entered->uhrzeit)
+            . Html::hidden('ort', $data['ort'])
+            . Html::hidden('titel', $data['titel'])
+            . Html::hidden('wiederholung', (string)$entered->wiederholung)
+            . Html::hidden('alle', (int)$entered->alle)
+            . Html::hidden('bis', (string)$entered->bis);
+        foreach ((array)$entered->groups as $group) {
+            $hidden .= Html::hidden('groups[]', (int)$group);
+        }
+        $groupNames = array_map(static fn(int $g): string => (string)(Events::group($g)->name ?? ''), array_map('intval', (array)$entered->groups));
+
+        return Components::pageHeader(
+            'Wiederholung prüfen',
+            Series::describe((int)$entered->alle, (string)$entered->wiederholung, $data['datum'])
+            . ' bis ' . Events::longDate((string)$entered->bis) . ': ' . count($dates) . ' Termine, davon ' . $new . ' neu.'
+            . ($groupNames === [] ? ' Ohne Gruppe.' : ' Gruppen: ' . implode(', ', $groupNames) . '.')
+            . ' Angelegt wird nur, was angehakt ist; danach ist jeder Termin ein eigener Eintrag.'
+        )
+            . Html::formOpen($this->action())
+            . $hidden
+            . $this->bulkButtons('dates[]')
+            . Components::table(
+                [
+                    ['label' => 'Anlegen'],
+                    ['label' => 'Datum', 'class' => 'cell-title'],
+                    ['label' => 'Uhrzeit'],
+                    ['label' => $data['typ'] === 'veranstaltung' ? 'Titel' : 'Ort'],
+                    ['label' => 'Stand'],
+                ],
+                $rows,
+                $this->action()
+            )
+            . '<div class="form-actions"><input type="submit" name="series_create" value="Angehakte Termine anlegen">'
+            . '<input type="submit" name="series_edit" value="Ändern" class="btn btn-secondary">'
+            . Html::button('Abbrechen', $this->url(), 'btn btn-secondary') . '</div>'
+            . Html::formClose();
+    }
+
+    /** Stores the ticked dates of a confirmed series. */
+    private function createSeries(): ?string
+    {
+        if (!$this->checkToken()) {
+            return null;
+        }
+        [$data, $groups, $entered] = $this->eventInput();
+        $dates = $this->seriesDates($data, $entered);
+        if (Errors::has() || $dates === null) {
+            return $this->eventForm($entered);
+        }
+
+        // Only dates of this very series, whatever else was sent
+        $sent = array_filter((array)($_POST['dates'] ?? []), 'is_string');
+        $chosen = array_values(array_intersect($dates, $sent));
+        if ($chosen === []) {
+            Flash::error('Bitte mindestens einen Termin anhaken.');
+            return $this->seriesConfirmation($data, $entered, $dates, []);
+        }
+
+        $count = 0;
+        foreach ($chosen as $date) {
+            $id = self::insertEvent(['datum' => $date] + $data);
+            if ($id > 0) {
+                Events::setGroups($id, $groups);
+                $count++;
+            }
+        }
+        $count === count($chosen)
+            ? Flash::success($count === 1 ? '1 Termin angelegt.' : $count . ' Termine angelegt.')
+            : Flash::error($count . ' von ' . count($chosen) . ' Terminen angelegt; die übrigen ließen sich nicht speichern.');
+        $this->redirect();
+    }
+
+    /** Asks before deleting the entries ticked in the list. */
+    private function confirmEventsDelete(): ?string
+    {
+        if (!$this->checkToken()) {
+            return null;
+        }
+        $events = array_values(array_filter(array_map([Events::class, 'find'], Request::intList('select'))));
+        if ($events === []) {
+            Flash::error('Bitte markieren Sie zuerst die Termine, die gelöscht werden sollen.');
+            $this->redirect();
+        }
+
+        $list = '';
+        $hidden = '';
+        foreach ($events as $event) {
+            $hidden .= Html::hidden('delete_ids[]', (int)$event->id);
+            $list .= '<li>' . Html::e($this->describe($event)) . '</li>';
+        }
+
+        return Components::pageHeader('Löschen bestätigen')
+            . Html::formOpen($this->action())
+            . Html::hidden('delete_kind', 'events')
+            . Html::hidden('delete_id', 0)
+            . $hidden
+            . '<div class="form-card"><div class="form-section"><p>'
+            . (count($events) === 1 ? 'Diesen Termin löschen?' : 'Diese ' . count($events) . ' Termine löschen?')
+            . '</p><ul class="termine-delete-list">' . $list . '</ul></div><div class="form-actions">'
+            . '<input type="submit" name="confirm_delete" class="danger" value="Löschen">'
+            . Html::button('Abbrechen', $this->url(), 'btn btn-secondary')
+            . '</div></div>'
+            . Html::formClose();
+    }
+
+    /** "Alle" / "Keine" for a column of checkboxes, with a count. */
+    private function bulkButtons(string $name): string
+    {
+        return '<div class="termine-bulk" data-bulk="' . Html::e($name) . '">'
+            . '<button type="button" class="btn btn-secondary btn-sm" data-bulk-value="1">Alle</button> '
+            . '<button type="button" class="btn btn-secondary btn-sm" data-bulk-value="0">Keine</button> '
+            . '<span class="field-hint" data-bulk-count></span></div>'
+            . '<script>(function () {'
+            . 'var bar = document.currentScript.previousElementSibling, form = bar.closest("form"), name = bar.getAttribute("data-bulk");'
+            . 'var boxes = function () { return form.querySelectorAll("input[type=checkbox][name=\\"" + name + "\\"]"); };'
+            . 'var count = function () { var n = 0; boxes().forEach(function (b) { n += b.checked ? 1 : 0; }); bar.querySelector("[data-bulk-count]").textContent = n + " angehakt"; };'
+            . 'bar.addEventListener("click", function (e) { var b = e.target.closest("[data-bulk-value]"); if (!b) { return; } boxes().forEach(function (c) { c.checked = b.getAttribute("data-bulk-value") === "1"; }); count(); });'
+            . 'form.addEventListener("change", count);'
+            // The table comes after this script: count once the page is there
+            . 'if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", count); } else { count(); }'
+            . '})();</script>';
     }
 
     /** Copies an entry to the same weekday of the following week. */
@@ -275,6 +491,26 @@ final class Backend extends Controller
             . Form::field('Titel', Html::input('titel', $event !== null ? (string)$event->titel : '', ['id' => 'titel', 'maxlength' => 200]), ['name' => 'titel', 'required' => true])
             . '</div>';
 
+        // A series only for new entries; each date becomes an entry of its own
+        if (!$isEdit) {
+            $repeat = $event !== null ? (string)($event->wiederholung ?? '') : '';
+            $repeat = isset(Series::UNITS[$repeat]) ? $repeat : '';
+            $fields .= Form::field('Wiederholen', Html::select('wiederholung', ['' => 'Nicht wiederholen'] + Series::UNITS, $repeat, ['id' => 'wiederholung', 'x-model' => 'wdh']), [
+                'name' => 'wiederholung',
+                'hint' => 'Legt jeden Termin einzeln an; vorher werden alle zur Prüfung angezeigt.',
+            ])
+                . '<div x-show="wdh !== \'\'"' . ($repeat === '' ? ' style="display: none"' : '') . '>'
+                . Form::field('Alle', Html::input('alle', $event !== null ? (int)($event->alle ?? 1) : 1, ['id' => 'alle', 'type' => 'number', 'min' => 1, 'max' => 52]), [
+                    'name' => 'alle',
+                    'hint' => '1 = jede Woche (bzw. jeden Tag, jeden Monat), 2 = jede zweite usw.',
+                ])
+                . Form::field('Bis einschließlich', Html::input('bis', $event !== null ? (string)($event->bis ?? '') : '', ['id' => 'bis', 'type' => 'date']), [
+                    'name' => 'bis',
+                    'hint' => 'Höchstens ' . Series::MAX_DATES . ' Termine und ' . Series::MAX_YEARS . ' Jahre.',
+                ])
+                . '</div>';
+        }
+
         if ($groups === []) {
             $fields .= Form::wide('<div class="notice notice-warn">Es sind noch keine Gruppen angelegt. '
                 . '<a href="' . Html::e($this->url(['tab' => 'groups'])) . '">Gruppen anlegen</a></div>');
@@ -288,7 +524,7 @@ final class Backend extends Controller
         }
 
         return Components::pageHeader($isEdit ? 'Termin bearbeiten' : 'Termin anlegen')
-            . '<div x-data="{ typ: \'' . $type . '\' }">'
+            . '<div x-data="{ typ: \'' . $type . '\', wdh: \'' . (isset(Series::UNITS[(string)($event->wiederholung ?? '')]) ? (string)$event->wiederholung : '') . '\' }">'
             . Html::formOpen($this->action())
             . Html::hidden('id', $event !== null ? (int)$event->id : 0)
             . Form::card(Form::section('', $fields), Form::actions('event', 'Speichern', $this->url()))
@@ -342,6 +578,7 @@ final class Backend extends Controller
         foreach ($list->rows as $event) {
             $id = (int)$event->id;
             $rows[] = [
+                '<input type="checkbox" name="select[]" value="' . $id . '" aria-label="Markieren">',
                 Components::chip(Events::TYPES[(string)$event->typ] ?? '', (string)$event->typ === 'veranstaltung' ? 'accent' : ''),
                 Html::e(Events::longDate((string)$event->datum)),
                 (string)$event->uhrzeit === '' ? '' : Html::e((string)$event->uhrzeit) . ' Uhr',
@@ -366,8 +603,11 @@ final class Backend extends Controller
                 ['name' => 'gruppe', 'label' => 'Gruppe', 'options' => $groupOptions, 'value' => $groupId],
                 ['name' => 'fehlt', 'label' => 'Fehlende Angabe', 'options' => ['' => 'Alle Angaben'] + self::MISSING, 'value' => $missing],
             ], 'Ort oder Titel suchen')
+            . Html::formOpen($this->action())
+            . ($rows === [] ? '' : $this->bulkButtons('select[]'))
             . Components::table(
                 [
+                    ['label' => 'Auswahl'],
                     ['key' => 'typ', 'label' => 'Typ'],
                     ['key' => 'datum', 'label' => 'Datum', 'class' => 'cell-title'],
                     ['label' => 'Uhrzeit'],
@@ -381,6 +621,8 @@ final class Backend extends Controller
                 $list,
                 $list->isFiltered() ? 'Kein Termin passt zur Suche.' : 'In diesem Zeitraum sind keine Termine eingetragen.'
             )
+            . ($rows === [] ? '' : '<div class="form-actions"><input type="submit" name="events_delete" class="danger" value="Markierte löschen"></div>')
+            . Html::formClose()
             . Components::pagination($list, $this->action());
     }
 
@@ -1192,6 +1434,18 @@ final class Backend extends Controller
                 Db::delete(Events::PLACE, $id);
                 Flash::success('Ort gelöscht.');
                 $this->redirect(['tab' => 'places']);
+
+            case 'events':
+                $count = 0;
+                foreach (Request::intList('delete_ids') as $eventId) {
+                    if (Events::find($eventId) !== null) {
+                        Db::execute('DELETE FROM ' . Db::table(Events::LINK) . ' WHERE event = :id', ['id' => $eventId]);
+                        Db::delete(Events::TABLE, $eventId);
+                        $count++;
+                    }
+                }
+                Flash::success($count === 1 ? '1 Termin gelöscht.' : $count . ' Termine gelöscht.');
+                $this->redirect();
         }
         $this->redirect();
     }

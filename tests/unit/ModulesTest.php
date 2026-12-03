@@ -14,6 +14,7 @@ require_once dirname(__DIR__, 2) . '/modules/mitglieder/src/Members.php';
 require_once dirname(__DIR__, 2) . '/modules/mitglieder/src/LegacyImport.php';
 require_once dirname(__DIR__, 2) . '/modules/termine/src/Events.php';
 require_once dirname(__DIR__, 2) . '/modules/termine/src/XlsxImport.php';
+require_once dirname(__DIR__, 2) . '/modules/termine/src/Series.php';
 
 /**
  * Module framework: index, installer and the import of the members module.
@@ -152,6 +153,30 @@ final class ModulesTest extends TestCase
         self::assertNotNull($manifest);
         self::assertSame(['bild' => ['Pms\\Modules\\Fremd\\Front', 'image']], $manifest->endpoints);
         self::assertSame(['upload'], array_keys($manifest->adminEndpoints));
+    }
+
+    public function testSeriesDates(): void
+    {
+        $series = \Pms\Modules\Termine\Series::class;
+
+        self::assertSame(['2026-12-04', '2026-12-18', '2027-01-01'], $series::dates('2026-12-04', '2027-01-01', 2, 'wochen'));
+        self::assertSame(['2026-12-04', '2026-12-07'], $series::dates('2026-12-04', '2026-12-09', 3, 'tage'));
+        // The 31st becomes the last day of shorter months
+        self::assertSame(['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30'], $series::dates('2027-01-31', '2027-04-30', 1, 'monate'));
+        // 2nd Friday of the month
+        self::assertSame(['2026-12-11', '2027-01-08', '2027-02-12'], $series::dates('2026-12-11', '2027-02-28', 1, 'monatstag'));
+        // A 5th weekday counts as the last one
+        self::assertSame(['2027-01-29', '2027-02-26', '2027-03-26'], $series::dates('2027-01-29', '2027-03-31', 1, 'monatstag'));
+        self::assertSame('am letzten Freitag', $series::weekdayLabel('2027-01-29'));
+        self::assertSame('Alle 2 Wochen', $series::describe(2, 'wochen', '2026-12-04'));
+        self::assertSame('Jeden Monat am 2. Freitag', $series::describe(1, 'monatstag', '2026-12-11'));
+
+        self::assertIsString($series::dates('2026-12-04', '2026-12-01', 1, 'wochen'));
+        self::assertIsString($series::dates('2026-12-04', '2035-12-01', 1, 'wochen'));
+        self::assertIsString($series::dates('2026-12-04', '2031-12-01', 1, 'tage'));
+        self::assertIsString($series::dates('2026-12-04', '2027-01-01', 0, 'wochen'));
+        self::assertIsString($series::dates('2026-12-04', '2027-01-01', 1, 'jahre'));
+        self::assertIsString($series::dates('2026-02-30', '2027-01-01', 1, 'wochen'));
     }
 
     public function testTheMemberVariableFormatIsParsed(): void
