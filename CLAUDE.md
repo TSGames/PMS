@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 PMS is a German-language PHP content management system (categories → subcategories → content items, users, comments, polls, menus, a template engine). It ships as a Docker image (`php:8.5-apache`). The codebase is mid-refactor: `src/backend/` (the admin area) has been rewritten with modern patterns; the frontend (`index.php` and the `functions_*.php` files it shares with the backend) is legacy procedural code not yet touched by that refactor. Know which world you're in before changing something — the rules below differ sharply between them.
 
+## Who it is for
+
+Clubs and associations (Vereine), run by volunteers, often from a phone: originally a men's choir. Keep that audience in mind - simple to operate (one container, SQLite, no third-party requests), forgiving (versions, confirmations, backups), mobile first. The optional modules carry what such clubs need beyond articles: schedule and rehearsal plans (`termine`), members with voice and choir (`mitglieder`), photo albums with internal access (`galerie`). The user-facing pitch lives in `README.md` (German, like the rest of the end-user docs in `docs/`).
+
 ## Commands
 
 ```bash
@@ -68,7 +72,7 @@ There is no migration system. `entrypoint.sh` runs `init.php` → `pms_db_class:
 
 ### Modules: optional features fetched from git
 
-`modules/<id>/` in this repo holds optional features (currently `mitglieder`, `termine`). They are **not** part of the image: the backend (`/admin/module`, super admins only) fetches them from the repo's `modules/` directory on GitHub via `Pms\Module\Installer` and stores them under `/var/db/modules` (outside the webroot, on the DB volume). `modules/index.json` lists every module with a SHA-256 per file; the installer refuses anything that does not match. **After every change to a module run `php build/modules-index.php` and commit the result** - `tests/unit/ModulesTest.php` fails otherwise. Bump `version` in `module.php` so installs see an update.
+`modules/<id>/` in this repo holds optional features (currently `mitglieder`, `termine`, `galerie`). They are **not** part of the image: the backend (`/admin/module`, super admins only) fetches them from the repo's `modules/` directory on GitHub via `Pms\Module\Installer` and stores them under `/var/db/modules` (outside the webroot, on the DB volume). `modules/index.json` lists every module with a SHA-256 per file; the installer refuses anything that does not match. **After every change to a module run `php build/modules-index.php` and commit the result** - `tests/unit/ModulesTest.php` fails otherwise. Bump `version` in `module.php` so installs see an update.
 
 - A module is `module.php` (manifest, see `Pms\Module\Manifest`), `schema.sql` (repeatable statements only, `{prefix}` placeholder, tables named `mod_<id>_…`), classes under `src/` in `Pms\Modules\<Id>\`, and browser files under `public/` (served by `src/module_asset.php`).
 - Enabling is per site (table `modules`). An enabled module gets one backend controller at `/admin/modul/<id>` (action `mod_<id>`, extends the normal backend `Controller`) and its placeholders such as `#mitglieder#` (fixed) or `#probenplan_<group>#` (`placeholder_patterns`: prefix → method called with the suffix, `null` keeps the text), which `replace_dynamic()` fills via `Registry::replacePlaceholders()`.
