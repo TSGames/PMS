@@ -9,6 +9,7 @@
 
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('child_process');
+const fs = require('fs');
 const { login, logout, resetDatabase, submit, expectNoPhpError } = require('../lib/admin');
 const { writeXlsx, serial } = require('../lib/xlsx');
 
@@ -499,6 +500,31 @@ test('Termine: XLSX-Import mit Zuordnung, Prüfung und Duplikaterkennung', async
   // Nach dem Import beginnt der Assistent wieder mit der Dateiauswahl
   await page.goto('admin/modul/termine?tab=xlsx');
   await expect(page.locator('#xlsx_file')).toBeVisible();
+});
+
+test('Termine: XLSX-Datei, die sich nach dem Auswählen ändert, kommt trotzdem an', async ({ page }) => {
+  // Android-Chrome liest die Datei erst beim Absenden; hat die liefernde App
+  // (WhatsApp, Drive) sie inzwischen geändert, bricht es mit
+  // ERR_UPLOAD_FILE_CHANGED ab. Desktop-Chrome lässt das Absenden hier zwar
+  // durch, kann eine so geänderte Datei aber ebenfalls nicht mehr lesen
+  // (NotReadableError) - ohne Kopie im Speicher schlüge die Prüfung unten fehl.
+  await enableModule(page, 'Termine');
+  const file = writeXlsx([
+    [{ col: 'A', value: 'Datum' }, { col: 'B', value: 'Ort' }],
+    [{ col: 'A', value: serial(inDays(3)), kind: 'date' }, { col: 'B', value: 'Möckers' }],
+  ]);
+  await page.goto('admin/modul/termine?tab=xlsx');
+  await page.setInputFiles('#xlsx_file', file);
+  await expect(page.locator('#xlsx_file[data-buffered]')).toHaveCount(1);
+
+  // The original changes after it was chosen
+  fs.appendFileSync(file, Buffer.alloc(64));
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 60000));
+  const size = await page.evaluate(() => document.getElementById('xlsx_file').files[0].arrayBuffer().then((b) => b.byteLength, (e) => e.name));
+  expect(size).toBe(fs.statSync(file).size - 64);
+
+  await submit(page, 'input[name="xlsx_upload"]');
+  await expect(page.locator('#map_date')).toHaveValue('0');
 });
 
 test('Termine: XLSX-Import weist ungültige Dateien ab', async ({ page }) => {

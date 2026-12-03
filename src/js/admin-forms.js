@@ -135,3 +135,100 @@ function toogle_pic(elementId) {
 		elem.style.display = (elem.style.display === 'none') ? '' : 'none';
 	}
 }
+
+/**
+ * Keeps a copy of every chosen upload file in memory.
+ *
+ * On Android, a file input only holds a reference to the file (often a
+ * content provider of WhatsApp, Google Drive or "Downloads"); Chrome reads
+ * it when the form is sent. If the file changed or its temporary copy was
+ * dropped in between, Chrome cancels the whole submission with
+ * ERR_UPLOAD_FILE_CHANGED - the server never sees the request. Reading the
+ * file right after it was chosen and putting that copy back into the
+ * input makes the submission independent of the original.
+ *
+ * Inputs with data-no-buffer (they read their files themselves, e.g. the
+ * gallery upload) and selections above 40 MB are left alone.
+ */
+(function () {
+	'use strict';
+
+	var LIMIT = 40 * 1024 * 1024;
+	var pending = new WeakMap();
+
+	function message(input, text) {
+		var note = input.parentNode && input.parentNode.querySelector('.upload-buffer-error');
+		if (!text) {
+			if (note) {
+				note.remove();
+			}
+			return;
+		}
+		if (!note) {
+			note = document.createElement('div');
+			note.className = 'field-error upload-buffer-error';
+			input.insertAdjacentElement('afterend', note);
+		}
+		note.textContent = text;
+	}
+
+	document.addEventListener('change', function (event) {
+		var input = event.target;
+		if (!(input instanceof HTMLInputElement) || input.type !== 'file' || input.hasAttribute('data-no-buffer')
+			|| !input.files || input.files.length === 0 || typeof DataTransfer !== 'function') {
+			return;
+		}
+		input.removeAttribute('data-buffered');
+		var files = Array.prototype.slice.call(input.files);
+		var total = files.reduce(function (sum, file) { return sum + file.size; }, 0);
+		if (total > LIMIT) {
+			return;
+		}
+
+		var copy = Promise.all(files.map(function (file) {
+			return file.arrayBuffer().then(function (buffer) {
+				return new File([buffer], file.name, { type: file.type, lastModified: file.lastModified });
+			});
+		})).then(function (copies) {
+			var transfer = new DataTransfer();
+			copies.forEach(function (file) {
+				transfer.items.add(file);
+			});
+			input.files = transfer.files;
+			input.setAttribute('data-buffered', '');
+			message(input, '');
+		}, function () {
+			input.value = '';
+			message(input, 'Die Datei lässt sich nicht lesen. Bitte erneut auswählen - '
+				+ 'oder sie zuerst auf dem Gerät speichern (z. B. in „Downloads“) und von dort wählen.');
+		});
+
+		if (input.form) {
+			pending.set(input.form, copy);
+			copy.then(function () {
+				if (pending.get(input.form) === copy) {
+					pending.delete(input.form);
+				}
+			});
+		}
+	}, true);
+
+	// Sent before the copy was ready: wait for it, then send again
+	document.addEventListener('submit', function (event) {
+		var form = event.target;
+		var copy = pending.get(form);
+		if (!copy) {
+			return;
+		}
+		event.preventDefault();
+		var submitter = event.submitter;
+		copy.then(function () {
+			pending.delete(form);
+			if (typeof form.requestSubmit === 'function') {
+				form.requestSubmit(submitter || undefined);
+			} else {
+				form.submit();
+			}
+		});
+	}, true);
+})();

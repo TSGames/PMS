@@ -183,7 +183,7 @@ final class Backend extends Controller
             . ' data-url="' . Html::e(Registry::adminEndpointUrl('galerie', 'upload')) . '"'
             . ' data-album="' . $id . '" data-token="' . Html::e(Csrf::token()) . '"'
             . ' data-max-bytes="' . Albums::maxBytes() . '" data-max-pixels="' . Albums::MAX_PIXELS . '">'
-            . '<label class="galerie-drop"><input type="file" accept="image/*" multiple>'
+            . '<label class="galerie-drop"><input type="file" accept="image/*" multiple data-no-buffer>'
             . '<span>Bilder wählen oder hierher ziehen</span>'
             . '<small>Jedes Bild wird auf höchstens ' . Albums::maxKilobytes() . ' KB und 3 Megapixel verkleinert.</small></label>'
             . '<ol class="galerie-progress" aria-live="polite"></ol>'
