@@ -21,6 +21,17 @@ use Pms\Support\Request;
  */
 final class Backend extends Controller
 {
+    /** Group filter value: entries without a (still existing) group. */
+    private const NO_GROUP = -1;
+
+    /** Filter "missing": key => label; conditions in missingCondition(). */
+    private const MISSING = [
+        'gruppe' => 'Ohne Gruppe',
+        'ort' => 'Ohne Ort',
+        'uhrzeit' => 'Ohne Uhrzeit',
+        'titel' => 'Veranstaltung ohne Titel',
+    ];
+
     private const TABS = ['events' => 'Termine', 'groups' => 'Gruppen', 'places' => 'Orte', 'xlsx' => 'XLSX-Import', 'import' => 'Altdaten übernehmen'];
 
     /** Session key holding the sheets of the uploaded file between the wizard steps. */
@@ -292,12 +303,15 @@ final class Backend extends Controller
         $type = Request::string('typ');
         $type = isset(Events::TYPES[$type]) ? $type : '';
         $groupId = Request::queryInt('gruppe');
-        $groupId = Events::group($groupId) !== null ? $groupId : 0;
+        $groupId = $groupId === self::NO_GROUP || Events::group($groupId) !== null ? $groupId : 0;
+        $missing = Request::string('fehlt');
+        $missing = isset(self::MISSING[$missing]) ? $missing : '';
 
         $groupOptions = [0 => 'Alle Gruppen'];
         foreach (Events::groups() as $group) {
             $groupOptions[(int)$group->id] = (string)$group->name;
         }
+        $groupOptions[self::NO_GROUP] = '– ohne Gruppe –';
 
         $list = Listing::from(Events::TABLE)
             ->searchIn(['ort', 'titel'])
@@ -305,7 +319,8 @@ final class Backend extends Controller
             ->orderedBy($when === 'past' ? 'datum DESC, uhrzeit DESC' : 'datum, uhrzeit')
             ->keep('when', $when === 'upcoming' ? '' : $when)
             ->keep('typ', $type)
-            ->keep('gruppe', $groupId > 0 ? (string)$groupId : '');
+            ->keep('gruppe', $groupId !== 0 ? (string)$groupId : '')
+            ->keep('fehlt', $missing);
         if ($when !== 'all') {
             $list->where('datum ' . ($when === 'past' ? '<' : '>=') . ' :today', ['today' => Events::today()]);
         }
@@ -314,6 +329,11 @@ final class Backend extends Controller
         }
         if ($groupId > 0) {
             $list->where('id IN (SELECT event FROM ' . Db::table(Events::LINK) . ' WHERE grp = :grp)', ['grp' => $groupId]);
+        } elseif ($groupId === self::NO_GROUP) {
+            $list->where(self::missingCondition('gruppe'));
+        }
+        if ($missing !== '') {
+            $list->where(self::missingCondition($missing));
         }
         $list->load();
 
@@ -344,6 +364,7 @@ final class Backend extends Controller
                 ['name' => 'when', 'label' => 'Zeitraum', 'options' => ['upcoming' => 'Kommende', 'past' => 'Vergangene', 'all' => 'Alle'], 'value' => $when],
                 ['name' => 'typ', 'label' => 'Typ', 'options' => ['' => 'Proben und Veranstaltungen'] + Events::TYPES, 'value' => $type],
                 ['name' => 'gruppe', 'label' => 'Gruppe', 'options' => $groupOptions, 'value' => $groupId],
+                ['name' => 'fehlt', 'label' => 'Fehlende Angabe', 'options' => ['' => 'Alle Angaben'] + self::MISSING, 'value' => $missing],
             ], 'Ort oder Titel suchen')
             . Components::table(
                 [
@@ -361,6 +382,25 @@ final class Backend extends Controller
                 $list->isFiltered() ? 'Kein Termin passt zur Suche.' : 'In diesem Zeitraum sind keine Termine eingetragen.'
             )
             . Components::pagination($list, $this->action());
+    }
+
+    /**
+     * SQL condition for the filter "missing" (fixed text, no input).
+     * A group counts as missing when it was deleted; a time also counts as
+     * present for a rehearsal whose group has a default time, as on the
+     * website.
+     */
+    private static function missingCondition(string $missing): string
+    {
+        $link = Db::table(Events::LINK);
+        $group = Db::table(Events::GROUP);
+        return match ($missing) {
+            'gruppe' => 'id NOT IN (SELECT l.event FROM ' . $link . ' l JOIN ' . $group . ' g ON g.id = l.grp)',
+            'ort' => "TRIM(ort) = ''",
+            'uhrzeit' => "uhrzeit = '' AND NOT (typ = 'probe' AND id IN (SELECT l.event FROM " . $link . ' l JOIN ' . $group
+                . " g ON g.id = l.grp WHERE g.probe_uhrzeit != ''))",
+            default => "typ = 'veranstaltung' AND TRIM(titel) = ''",
+        };
     }
 
     // -----------------------------------------------------------------

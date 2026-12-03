@@ -56,6 +56,11 @@ Proben und Veranstaltungen mit Datum, Uhrzeit (optional), Ort und den
 Gruppen, die sie betreffen. Nur Veranstaltungen tragen einen Titel.
 „Duplizieren“ legt denselben Termin eine Woche später an.
 
+Die Liste im Backend filtert nach Zeitraum, Typ und Gruppe; unter Gruppe
+findet „– ohne Gruppe –“ auch Termine, deren Gruppe gelöscht wurde. Unter
+„Fehlende Angabe“ stehen Termine ohne Gruppe, ohne Ort, ohne Uhrzeit (auch
+keine Standard-Uhrzeit ihrer Gruppe) und Veranstaltungen ohne Titel.
+
 **Gruppen** legen Sie unter „Gruppen“ an, beliebig viele (etwa je eine für
 jeden Chor). Jede Gruppe hat eine Kennung, aus der ihre Platzhalter
 entstehen, und optional eine Farbe. Unter „Veranstaltungen von“ lässt sich

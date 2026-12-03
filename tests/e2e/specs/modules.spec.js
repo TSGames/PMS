@@ -10,7 +10,7 @@
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
-const { login, logout, resetDatabase, submit, expectNoPhpError } = require('../lib/admin');
+const { login, logout, resetDatabase, submit, expectNoPhpError, selectFilter } = require('../lib/admin');
 const { writeXlsx, serial } = require('../lib/xlsx');
 
 function sql(query) {
@@ -525,6 +525,38 @@ test('Termine: XLSX-Datei, die sich nach dem Auswählen ändert, kommt trotzdem 
 
   await submit(page, 'input[name="xlsx_upload"]');
   await expect(page.locator('#map_date')).toHaveValue('0');
+});
+
+test('Termine: Filter finden Einträge ohne Gruppe und mit fehlenden Angaben', async ({ page }) => {
+  await enableModule(page, 'Termine');
+  const d = inDays(5);
+  exec("INSERT INTO mod_termine_group (id, name, slug, probe_uhrzeit) VALUES (1, 'Chorgemeinschaft', 'chor', '20:00'), (2, 'Alt', 'alt', '')");
+  exec(`INSERT INTO mod_termine_event (id, typ, datum, uhrzeit, ort, titel) VALUES
+    (1, 'probe', '${d}', '', 'Möckers', ''),
+    (2, 'probe', '${d}', '', 'Wernshausen', ''),
+    (3, 'probe', '${d}', '19:00', ' ', ''),
+    (4, 'veranstaltung', '${d}', '16:00', 'Halle', ''),
+    (5, 'veranstaltung', '${d}', '16:00', 'Kirche', 'Konzert')`);
+  // 1: group with default time; 2: only a deleted group; 3: no group; 4/5: group 1
+  exec('INSERT INTO mod_termine_event_group (event, grp) VALUES (1, 1), (2, 99), (4, 1), (5, 1)');
+
+  const shown = () => page.locator('table.data-table tbody tr td:nth-child(4)').allTextContents();
+  await page.goto('admin/modul/termine');
+
+  await selectFilter(page, 'gruppe', '-1');
+  expect((await shown()).map((t) => t.trim()).sort()).toEqual(['', 'Wernshausen']);
+  await selectFilter(page, 'gruppe', '0');
+
+  await selectFilter(page, 'fehlt', 'gruppe');
+  expect((await shown()).map((t) => t.trim()).sort()).toEqual(['', 'Wernshausen']);
+  await selectFilter(page, 'fehlt', 'ort');
+  expect(await shown()).toHaveLength(1);
+  await selectFilter(page, 'fehlt', 'uhrzeit');
+  // Möckers has the group's default time, Wernshausen has none
+  expect((await shown()).map((t) => t.trim())).toEqual(['Wernshausen']);
+  await selectFilter(page, 'fehlt', 'titel');
+  expect((await shown()).map((t) => t.trim())).toEqual(['Halle']);
+  await expectNoPhpError(page);
 });
 
 test('Termine: XLSX-Import weist ungültige Dateien ab', async ({ page }) => {
