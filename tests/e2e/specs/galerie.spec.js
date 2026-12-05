@@ -535,3 +535,64 @@ test('Backup: Modul-Daten immer, Galerie-Bilder nur mit Haken', async ({ page })
     }
   }
 });
+
+test('Highlights: Bilder werden im Browser bewertet, je Jahr ausgewählt und lassen sich übersteuern', async ({ page, browser }) => {
+  test.setTimeout(180000);
+  await enableGallery(page);
+  const fest = await createAlbum(page, 'Sommerfest', '2026-07-04');
+  await upload(page, [1, 2, 3, 4, 5].map((n) => makeImage(tmpFile(`f${n}.jpg`), 800, 600, 100 + n)));
+  // The album page rates the new pictures by itself, then reloads
+  await expect.poll(() => sql('SELECT COUNT(*) FROM mod_galerie_picture WHERE faces = -1'), { timeout: 120000 }).toBe('0');
+  await page.waitForLoadState('load');
+  await expect(page.locator('[data-rate-status]')).toHaveText('Alle Bilder sind bewertet.', { timeout: 15000 });
+  expect(Number(sql('SELECT MIN(score) FROM mod_galerie_picture'))).toBeGreaterThanOrEqual(0);
+  await expect(page.locator('.galerie-rating').first()).toContainText('Punkte');
+  await expect(page.locator('.galerie-rating', { hasText: 'Highlight' })).toHaveCount(5);
+
+  const intern = await createAlbum(page, 'Interne Feier', '2026-09-01', true);
+  await upload(page, [makeImage(tmpFile('i.jpg'), 800, 600, 120)]);
+  await expect.poll(() => sql('SELECT COUNT(*) FROM mod_galerie_picture WHERE faces = -1'), { timeout: 120000 }).toBe('0');
+
+  // A picture from before version 1.3 gets its pixels measured when rated
+  exec(`UPDATE mod_galerie_picture SET sharpness = -1, score = -1, faces = -1 WHERE album = ${fest} AND id = (SELECT MIN(id) FROM mod_galerie_picture)`);
+  await page.goto('admin/modul/galerie?tab=highlights');
+  await expect(page.locator('[data-rate-status]')).toHaveText('1 Bilder noch ohne Bewertung.');
+  await page.locator('[data-rate-start]').click();
+  await expect.poll(() => sql('SELECT MIN(sharpness) FROM mod_galerie_picture'), { timeout: 120000 }).not.toBe('-1');
+
+  // Filters: features, minimum score, the selection itself
+  await page.goto('admin/modul/galerie?tab=highlights&jahr=2026&merkmal=ohne');
+  await expect(page.locator('.galerie-admin-item')).toHaveCount(6);
+  await page.goto('admin/modul/galerie?tab=highlights&jahr=2026&merkmal=offen');
+  await expect(page.locator('body')).toContainText('Kein Bild passt zum Filter.');
+  await page.goto('admin/modul/galerie?tab=highlights&jahr=2026&min=101');
+  await expect(page.locator('body')).toContainText('Kein Bild passt zum Filter.');
+  await page.goto('admin/modul/galerie?tab=highlights&jahr=2026&merkmal=auswahl');
+  await expect(page.locator('.galerie-admin-item')).toHaveCount(6);
+
+  // Website: a row of highlights above the albums; internal pictures only with access
+  exec("UPDATE item SET content = '#galerie#' WHERE id = 2");
+  const visitor = await browser.newPage();
+  await visitor.goto('index.php?item=2');
+  await expect(visitor.locator('#galerie-2026 .galerie-highlights a')).toHaveCount(5);
+  await visitor.locator('#galerie-2026 .galerie-highlights a').first().click();
+  await expect(visitor.locator('.pswp__caption')).toContainText('Sommerfest (04.07.2026)');
+  await visitor.keyboard.press('Escape');
+
+  // "Never" takes a picture out
+  const never = sql(`SELECT MIN(id) FROM mod_galerie_picture WHERE album = ${fest}`);
+  await page.goto(`admin/modul/galerie?edit=${fest}`);
+  await page.selectOption(`select[name="highlight[${never}]"]`, '-1');
+  await submit(page, 'input[name="pictures"]');
+  await visitor.reload();
+  await expect(visitor.locator('#galerie-2026 .galerie-highlights a')).toHaveCount(4);
+  await expect(visitor.locator(`#galerie-2026 .galerie-highlights a[href$="id=${never}"]`)).toHaveCount(0);
+
+  // Placeholder for the start page
+  exec("UPDATE item SET content = '#galerie_highlights# #galerie_highlights_2025#' WHERE id = 2");
+  await visitor.goto('index.php?item=2');
+  await expect(visitor.locator('.galerie-highlights-title')).toHaveText('Highlights 2026');
+  await expect(visitor.locator('.galerie-highlights a')).toHaveCount(4);
+  expect(intern).toBeGreaterThan(0);
+  await visitor.close();
+});

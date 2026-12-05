@@ -309,6 +309,137 @@
         update();
     }
 
+    /**
+     * Face detector (face-api, shipped with the module), loaded on demand:
+     * script and model only come when pictures are to be rated. The model
+     * is read through module_asset.php, so its weights are decoded here
+     * instead of letting face-api resolve file paths.
+     */
+    var detector = null;
+    function loadDetector(box) {
+        if (detector) {
+            return detector;
+        }
+        detector = new Promise(function (resolve, reject) {
+            var script = document.createElement('script');
+            script.src = box.getAttribute('data-script');
+            script.onload = resolve;
+            script.onerror = function () {
+                reject(new Error('Die Erkennung ließ sich nicht laden.'));
+            };
+            document.head.appendChild(script);
+        }).then(function () {
+            return window.faceapi.tf.ready();
+        }).then(function () {
+            return Promise.all([
+                fetch(box.getAttribute('data-model')).then(function (r) { return r.json(); }),
+                fetch(box.getAttribute('data-weights')).then(function (r) { return r.arrayBuffer(); })
+            ]);
+        }).then(function (loaded) {
+            var specs = loaded[0].reduce(function (all, group) { return all.concat(group.weights); }, []);
+            var weights = window.faceapi.tf.io.decodeWeights(loaded[1], specs);
+            return window.faceapi.nets.ssdMobilenetv1.loadFromWeightMap(weights);
+        });
+        detector.catch(function () {
+            detector = null;
+        });
+        return detector;
+    }
+
+    function countFaces(url) {
+        return new Promise(function (resolve, reject) {
+            var img = new Image();
+            img.onload = function () {
+                resolve(img);
+            };
+            img.onerror = function () {
+                reject(new Error('Bild nicht ladbar'));
+            };
+            img.src = url;
+        }).then(function (img) {
+            return window.faceapi.detectAllFaces(img, new window.faceapi.SsdMobilenetv1Options({ minConfidence: 0.4, maxResults: 100 }));
+        }).then(function (faces) {
+            return faces.length;
+        });
+    }
+
+    /** Rates the open pictures one by one, then reloads to show the scores. */
+    function initRate(box) {
+        var status = box.querySelector('[data-rate-status]');
+        var button = box.querySelector('[data-rate-start]');
+        var open = parseInt(box.getAttribute('data-open'), 10) || 0;
+        var running = false;
+
+        function rate(item) {
+            return countFaces(item.url).catch(function () {
+                return -2;
+            }).then(function (faces) {
+                var data = new FormData();
+                data.append('pms_token', box.getAttribute('data-token'));
+                data.append('id', String(item.id));
+                data.append('faces', String(faces));
+                return fetch(box.getAttribute('data-rate'), { method: 'POST', body: data, credentials: 'same-origin' });
+            });
+        }
+
+        function run() {
+            if (running || open === 0) {
+                return;
+            }
+            running = true;
+            if (button) {
+                button.disabled = true;
+            }
+            var done = 0;
+            status.textContent = 'Erkennung wird geladen …';
+            loadDetector(box).then(function next() {
+                return fetch(box.getAttribute('data-list'), { credentials: 'same-origin' }).then(function (r) {
+                    return r.json();
+                }).then(function (list) {
+                    if (!list.items || list.items.length === 0) {
+                        return;
+                    }
+                    var before = done;
+                    var chain = Promise.resolve();
+                    list.items.forEach(function (item) {
+                        chain = chain.then(function () {
+                            return rate(item);
+                        }).then(function (response) {
+                            if (response.ok) {
+                                done++;
+                            }
+                            status.textContent = 'Bewertet: ' + done + ' von ' + open;
+                        });
+                    });
+                    // Stop if a whole batch failed instead of asking again forever
+                    return chain.then(function () {
+                        return done > before ? next() : undefined;
+                    });
+                });
+            }).then(function () {
+                status.textContent = done + ' Bilder bewertet.';
+                if (done > 0) {
+                    setTimeout(function () {
+                        location.reload();
+                    }, 800);
+                }
+            }, function (error) {
+                status.textContent = error.message || 'Die Bewertung ist fehlgeschlagen.';
+                running = false;
+                if (button) {
+                    button.disabled = false;
+                }
+            });
+        }
+
+        if (button) {
+            button.addEventListener('click', run);
+        }
+        if (box.hasAttribute('data-autostart')) {
+            run();
+        }
+    }
+
     function initQr(el) {
         if (typeof window.qrcode !== 'function') {
             return;
@@ -323,6 +454,7 @@
         document.querySelectorAll('[data-galerie-upload]').forEach(initUpload);
         document.querySelectorAll('[data-galerie-share]').forEach(initShare);
         document.querySelectorAll('[data-galerie-checks]').forEach(initChecks);
+        document.querySelectorAll('[data-galerie-rate]').forEach(initRate);
         document.querySelectorAll('[data-galerie-qr]').forEach(initQr);
         document.querySelectorAll('[data-galerie-print]').forEach(function (button) {
             button.addEventListener('click', function () {

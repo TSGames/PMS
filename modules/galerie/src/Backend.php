@@ -23,7 +23,24 @@ use Pms\Support\Request;
  */
 final class Backend extends Controller
 {
-    private const TABS = ['albums' => 'Alben', 'access' => 'Zugang & Einstellungen', 'import' => 'Altbestand übernehmen'];
+    private const TABS = ['albums' => 'Alben', 'highlights' => 'Highlights', 'access' => 'Zugang & Einstellungen', 'import' => 'Altbestand übernehmen'];
+
+    /** Highlight setting of a picture. */
+    private const HIGHLIGHT = [0 => 'Highlight: automatisch', 1 => 'Highlight: immer', -1 => 'Highlight: nie'];
+
+    /** Filter of the highlights tab: key => [label, SQL condition on p.* (fixed text)]. */
+    private const FEATURES = [
+        'auswahl' => ['Ausgewählte Highlights', ''],
+        'immer' => ['Highlight: immer', 'p.highlight = 1'],
+        'nie' => ['Highlight: nie', 'p.highlight = -1'],
+        'gruppen' => ['Gruppen (ab 10 Gesichtern)', 'p.faces >= 10'],
+        'personen' => ['1 bis 9 Gesichter', 'p.faces BETWEEN 1 AND 9'],
+        'ohne' => ['Ohne Gesichter', 'p.faces = 0'],
+        'unscharf' => ['Unscharf', 'p.sharpness BETWEEN 0 AND 399'],
+        'dunkel' => ['Dunkel', 'p.brightness BETWEEN 0 AND 59'],
+        'hell' => ['Überbelichtet', '(p.brightness > 200 OR p.clipped > 250)'],
+        'offen' => ['Noch nicht bewertet', 'p.faces = -1'],
+    ];
 
     /** Session key: folder and selection of a running import. */
     private const IMPORT_SESSION = 'mod_galerie_import';
@@ -55,6 +72,9 @@ final class Backend extends Controller
         if (Request::submitted('access_code')) {
             $this->saveCode();
         }
+        if (Request::submitted('highlights_save')) {
+            $this->saveHighlights();
+        }
         if (Request::submitted('access_settings')) {
             $this->saveSettings();
         }
@@ -80,6 +100,7 @@ final class Backend extends Controller
 
         return match (Request::string('tab')) {
             'access' => $this->accessPage(),
+            'highlights' => $this->highlightsPage(),
             'import' => $this->importPage(),
             default => $this->albumsOverview(),
         };
@@ -194,6 +215,8 @@ final class Backend extends Controller
         }
 
         $cover = (int)$album->cover > 0 ? (int)$album->cover : (int)$pictures[0]->id;
+        $chosen = $this->chosenIds(substr((string)$album->date, 0, 4));
+        $html .= $this->ratingBox($id);
         $grid = '';
         foreach ($pictures as $index => $picture) {
             $pid = (int)$picture->id;
@@ -209,7 +232,10 @@ final class Backend extends Controller
                 . '<button type="submit" name="move" value="' . $pid . ':-1" class="btn btn-secondary btn-sm"' . ($index === 0 ? ' disabled' : '') . ' title="Nach vorn">&#8249;</button>'
                 . '<small>' . (int)$picture->width . '×' . (int)$picture->height . ', ' . self::size((int)$picture->bytes) . '</small>'
                 . '<button type="submit" name="move" value="' . $pid . ':1" class="btn btn-secondary btn-sm"' . ($index === count($pictures) - 1 ? ' disabled' : '') . ' title="Nach hinten">&#8250;</button>'
-                . '</span></figcaption></figure>';
+                . '</span>'
+                . self::rating($picture, isset($chosen[$pid]))
+                . Html::select('highlight[' . $pid . ']', self::HIGHLIGHT, (int)$picture->highlight, ['aria-label' => 'Highlight'])
+                . '</figcaption></figure>';
         }
 
         return $html
@@ -244,6 +270,8 @@ final class Backend extends Controller
                 }
             }
         }
+
+        $this->storeHighlightChoices($pictures);
 
         $cover = Request::int('cover');
         if (isset($pictures[$cover])) {
@@ -389,6 +417,7 @@ final class Backend extends Controller
         if ($this->checkToken()) {
             Albums::setSetting('page', (string)max(0, Request::int('page')));
             Albums::setSetting('quota_mb', (string)max(0, Request::int('quota_mb')));
+            Albums::setSetting('highlights_per_year', (string)max(0, min(48, Request::int('highlights_per_year', Highlights::DEFAULT_PER_YEAR))));
             $kb = Request::int('max_kb');
             Albums::setSetting('max_kb', (string)max(Albums::MIN_KB, min(Albums::MAX_KB, $kb > 0 ? $kb : Albums::DEFAULT_MAX_KB)));
             Flash::success('Einstellungen gespeichert.');
@@ -450,6 +479,10 @@ final class Backend extends Controller
                         'name' => 'max_kb',
                         'hint' => Albums::MIN_KB . ' bis ' . Albums::MAX_KB . ' KB, Standard ' . Albums::DEFAULT_MAX_KB . '. Weniger kostet Auflösung, nicht Qualität. '
                             . 'Gilt für neue Bilder und den Import; vorhandene bleiben, wie sie sind.',
+                    ])
+                    . Form::field('Highlights je Jahr', Html::input('highlights_per_year', Highlights::perYear(), ['id' => 'highlights_per_year', 'type' => 'number', 'min' => 0, 'max' => 48]), [
+                        'name' => 'highlights_per_year',
+                        'hint' => '0 schaltet die Highlights ab. Verteilt über die Termine des Jahres, siehe Reiter „Highlights“.',
                     ])
                     . Form::field('Warnschwelle Speicher (MB)', Html::input('quota_mb', Albums::quotaMb(), ['id' => 'quota_mb', 'type' => 'number', 'min' => 1]), [
                         'name' => 'quota_mb',
@@ -649,6 +682,202 @@ final class Backend extends Controller
                 . Html::e($this->url($tab === 'albums' ? [] : ['tab' => $tab])) . '">' . Html::e($label) . '</a>';
         }
         return $html . '</nav>';
+    }
+
+    // -----------------------------------------------------------------
+    // Highlights
+    // -----------------------------------------------------------------
+
+    /** @return array<int, true> ids of the current highlights of a year */
+    private function chosenIds(string $year): array
+    {
+        $ids = [];
+        if (preg_match('/^\d{4}$/', $year) === 1) {
+            foreach (Highlights::forYear($year, true) as $picture) {
+                $ids[(int)$picture->id] = true;
+            }
+        }
+        return $ids;
+    }
+
+    /** Score, faces and hints of a picture, as small chips. */
+    private static function rating(object $picture, bool $chosen): string
+    {
+        $parts = [];
+        if ($chosen) {
+            $parts[] = Components::chip('★ Highlight', 'accent');
+        }
+        $parts[] = (int)$picture->score >= 0 ? Components::chip((int)$picture->score . ' Punkte', (int)$picture->score >= 70 ? 'ok' : '') : Components::chip('nicht bewertet');
+        $faces = (int)$picture->faces;
+        $parts[] = '<small>' . match (true) {
+            $faces === -1 => 'Gesichter offen',
+            $faces === -2 => 'Gesichter: Fehler',
+            $faces === 1 => '1 Gesicht',
+            default => $faces . ' Gesichter',
+        } . '</small>';
+        foreach (Quality::flags($picture) as $flag) {
+            $parts[] = Components::chip($flag, 'warn');
+        }
+        return '<span class="galerie-rating">' . implode(' ', $parts) . '</span>';
+    }
+
+    /**
+     * Counts faces in the browser for pictures without a count (galerie-admin.js).
+     * Starts by itself on an album page with open pictures.
+     */
+    private function ratingBox(int $album = 0): string
+    {
+        $manifest = Registry::find('galerie');
+        if ($manifest === null) {
+            return '';
+        }
+        $open = Albums::unratedCount($album);
+        $asset = static fn(string $file): string => htmlspecialchars_decode(Registry::assetUrl($manifest, $file));
+
+        return '<div class="galerie-rate" data-galerie-rate'
+            . ' data-list="' . Html::e(Registry::adminEndpointUrl('galerie', 'offen') . ($album > 0 ? '?album=' . $album : '')) . '"'
+            . ' data-rate="' . Html::e(Registry::adminEndpointUrl('galerie', 'bewertung')) . '"'
+            . ' data-token="' . Html::e(Csrf::token()) . '"'
+            . ' data-script="' . Html::e($asset('face-api.js')) . '"'
+            . ' data-model="' . Html::e($asset('faces-model.json')) . '"'
+            . ' data-weights="' . Html::e($asset('faces-model.bin')) . '"'
+            . ' data-open="' . $open . '"' . ($album > 0 && $open > 0 ? ' data-autostart' : '') . '>'
+            . '<span data-rate-status>' . ($open === 0 ? 'Alle Bilder sind bewertet.' : $open . ' Bilder noch ohne Bewertung.') . '</span> '
+            . ($open > 0 ? '<button type="button" class="btn btn-secondary btn-sm" data-rate-start>Jetzt bewerten</button>' : '')
+            . '<small class="field-hint">Gesichter werden in diesem Browser gezählt; kein Bild verlässt dabei die Website. Das Modell (ca. 7 MB) lädt beim ersten Mal.</small>'
+            . '</div>';
+    }
+
+    /**
+     * Highlight settings sent with a form (select highlight[<id>]).
+     *
+     * @param array<int, object> $pictures Only these may change
+     */
+    private function storeHighlightChoices(array $pictures): void
+    {
+        $values = $_POST['highlight'] ?? [];
+        if (!is_array($values)) {
+            return;
+        }
+        foreach ($values as $pid => $value) {
+            $pid = (int)$pid;
+            $value = (int)$value;
+            if (isset($pictures[$pid], self::HIGHLIGHT[$value]) && (int)$pictures[$pid]->highlight !== $value) {
+                Db::update(Albums::PICTURE, $pid, ['highlight' => $value]);
+            }
+        }
+        Highlights::forget();
+    }
+
+    private function saveHighlights(): never
+    {
+        if ($this->checkToken()) {
+            $ids = array_map('intval', array_keys((array)($_POST['highlight'] ?? [])));
+            $pictures = [];
+            foreach ($ids as $pid) {
+                $picture = Albums::picture($pid);
+                if ($picture !== null) {
+                    $pictures[$pid] = $picture;
+                }
+            }
+            $this->storeHighlightChoices($pictures);
+            Flash::success('Highlights gespeichert.');
+        }
+        $this->redirect(['tab' => 'highlights', 'jahr' => Request::string('jahr'), 'merkmal' => Request::string('merkmal'), 'min' => Request::string('min')]);
+    }
+
+    private function highlightsPage(): string
+    {
+        $years = [];
+        foreach (Albums::all(true) as $album) {
+            $year = substr((string)$album->date, 0, 4);
+            if ($year !== '' && (int)$album->pictures > 0) {
+                $years[$year] = $year;
+            }
+        }
+        $year = Request::string('jahr');
+        $year = isset($years[$year]) ? $year : (string)(array_key_first($years) ?? '');
+        $feature = Request::string('merkmal');
+        $feature = isset(self::FEATURES[$feature]) ? $feature : '';
+        $minimum = max(0, min(100, Request::queryInt('min')));
+
+        $html = Components::pageHeader('Galerie', 'Je Jahr die besten Bilder, verteilt über die Termine: höchstens so viele je Tag, wie für '
+            . Highlights::perYear() . ' Plätze nötig sind; fast gleiche Bilder nur einmal. „Highlight: immer“ setzt ein Bild fest hinein, „nie“ schließt es aus. '
+            . 'Auf der Website: über den Alben jedes Jahres, #galerie_highlights# zeigt das neueste Jahr, #galerie_highlights_2025# ein bestimmtes.')
+            . $this->assets()
+            . $this->tabs('highlights')
+            . $this->ratingBox();
+
+        if ($years === []) {
+            return $html . Components::emptyState('Noch keine Bilder', 'Highlights entstehen aus den Alben mit Datum.');
+        }
+
+        $html .= '<form class="galerie-admin-filter" method="get" action="' . Html::e($this->url()) . '">'
+            . Html::hidden('tab', 'highlights')
+            . Html::select('jahr', $years, $year, ['aria-label' => 'Jahr'])
+            . Html::select('merkmal', ['' => 'Alle Bilder des Jahres'] + array_map(static fn(array $f): string => $f[0], self::FEATURES), $feature, ['aria-label' => 'Merkmal'])
+            . '<label class="galerie-admin-min">ab ' . Html::input('min', $minimum > 0 ? $minimum : '', ['type' => 'number', 'min' => 0, 'max' => 100, 'aria-label' => 'Mindestpunkte']) . ' Punkten</label>'
+            . '<button type="submit" class="btn btn-secondary">Filtern</button></form>';
+
+        $chosen = Highlights::forYear($year, true);
+        $chosenIds = [];
+        foreach ($chosen as $picture) {
+            $chosenIds[(int)$picture->id] = true;
+        }
+
+        if ($feature === 'auswahl') {
+            $pictures = array_values(array_filter(
+                array_map(static fn(object $p): ?object => Albums::picture((int)$p->id), $chosen),
+                static fn(?object $p): bool => $p !== null && (int)$p->score >= $minimum
+            ));
+        } else {
+            $where = ["substr(a.date, 1, 4) = :year", "p.file != ''"];
+            if ($feature !== '') {
+                $where[] = self::FEATURES[$feature][1];
+            }
+            if ($minimum > 0) {
+                $where[] = 'p.score >= ' . $minimum;
+            }
+            $pictures = Db::select(
+                'SELECT p.* FROM ' . Db::table(Albums::PICTURE) . ' p JOIN ' . Db::table(Albums::ALBUM) . ' a ON a.id = p.album'
+                . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY p.score DESC, p.id LIMIT 120',
+                ['year' => $year]
+            );
+        }
+
+        $albums = [];
+        foreach (Albums::all(true) as $album) {
+            $albums[(int)$album->id] = $album;
+        }
+
+        $html .= '<p>' . count($chosen) . ' Highlights ' . Html::e($year)
+            . ($chosen === [] ? ' (zu wenige Bilder oder Highlights abgeschaltet)' : '')
+            . '. ' . (count($pictures) >= 120 ? 'Die besten 120 Treffer:' : count($pictures) . ' Treffer:') . '</p>';
+        if ($pictures === []) {
+            return $html . Components::emptyState('Keine Bilder', 'Kein Bild passt zum Filter.');
+        }
+
+        $grid = '';
+        foreach ($pictures as $picture) {
+            $pid = (int)$picture->id;
+            $album = $albums[(int)$picture->album] ?? null;
+            $grid .= '<figure class="galerie-admin-item">'
+                . '<a href="' . Html::e(View::imageUrl($picture, false)) . '" target="_blank" rel="noopener" style="background-color:' . Html::e((string)$picture->color) . '">'
+                . '<img src="' . Html::e(View::imageUrl($picture, true)) . '" alt="" loading="lazy" width="' . (int)$picture->thumb_width . '" height="' . (int)$picture->thumb_height . '"></a>'
+                . '<figcaption>'
+                . ($album === null ? '' : '<a class="galerie-admin-album" href="' . Html::e($this->url(['edit' => (int)$album->id])) . '">'
+                    . Html::e((string)$album->title . ' · ' . Albums::germanDate((string)$album->date)) . '</a>')
+                . self::rating($picture, isset($chosenIds[$pid]))
+                . Html::select('highlight[' . $pid . ']', self::HIGHLIGHT, (int)$picture->highlight, ['aria-label' => 'Highlight'])
+                . '</figcaption></figure>';
+        }
+
+        return $html
+            . Html::formOpen($this->action(), ['tab' => 'highlights'])
+            . Html::hidden('jahr', $year) . Html::hidden('merkmal', $feature) . Html::hidden('min', $minimum > 0 ? $minimum : '')
+            . '<div class="form-card"><div class="form-section"><div class="galerie-admin-grid">' . $grid . '</div></div>'
+            . '<div class="form-actions"><input type="submit" name="highlights_save" value="Speichern"></div></div>'
+            . Html::formClose();
     }
 
     /** Stylesheet and scripts of the backend pages. */

@@ -31,6 +31,29 @@
 .galerie-year { scroll-margin-top: 12px; }
 .galerie-year h3 { margin: 18px 0 10px; }
 
+/* Highlights of a year: one swipeable row of large pictures */
+.galerie-highlights-title { margin: 18px 0 10px; }
+.galerie-highlights {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    margin: 0 0 14px;
+    padding-bottom: 4px;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+}
+.galerie .galerie-highlights a {
+    flex: 0 0 auto;
+    height: 200px;
+    border-radius: 8px;
+    overflow: hidden;
+    scroll-snap-align: start;
+    background: #ddd;
+    -webkit-tap-highlight-color: transparent;
+}
+.galerie .galerie-highlights img { height: 100%; width: auto; }
+
 /* Album cards */
 .galerie-cards {
     display: grid;
@@ -101,6 +124,8 @@
 .galerie-error { color: #c0392b; margin: 6px 0 0; }
 
 @media (max-width: 600px) {
+    .galerie .galerie-highlights a { height: 160px; }
+    .galerie-highlights { margin-left: -8px; margin-right: -8px; padding-left: 8px; }
     .galerie-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .galerie-card-text { padding: 6px 8px 8px; font-size: 0.92em; }
     .galerie-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }

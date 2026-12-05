@@ -6,15 +6,18 @@
 return [
     'id' => 'galerie',
     'name' => 'Galerie',
-    'version' => '1.2.2',
+    'version' => '1.3.0',
     'description' => 'Fotoalben, öffentlich oder nur mit Zugangscode (auch als QR-Link); Bilder werden beim Hochladen verkleinert (Standard höchstens 75 KB, einstellbar). Lightbox mit Wischgesten.',
     'icon' => 'image',
     'controller' => \Pms\Modules\Galerie\Backend::class,
     'placeholders' => [
         '#galerie#' => [\Pms\Modules\Galerie\View::class, 'overview'],
+        '#galerie_highlights#' => [\Pms\Modules\Galerie\View::class, 'latestHighlights'],
     ],
-    // #galerie_<slug># embeds one album
+    // #galerie_highlights_<year># the highlights of a year, #galerie_<slug>#
+    // one album; the longer prefix first
     'placeholder_patterns' => [
+        'galerie_highlights_' => [\Pms\Modules\Galerie\View::class, 'yearHighlights'],
         'galerie_' => [\Pms\Modules\Galerie\View::class, 'album'],
     ],
     'styles' => ['galerie.css'],
@@ -26,6 +29,8 @@ return [
     'admin_endpoints' => [
         'upload' => [\Pms\Modules\Galerie\Api::class, 'upload'],
         'album' => [\Pms\Modules\Galerie\Api::class, 'createAlbum'],
+        'offen' => [\Pms\Modules\Galerie\Api::class, 'unrated'],
+        'bewertung' => [\Pms\Modules\Galerie\Api::class, 'rate'],
     ],
     // Target on the page for pictures shared from a phone
     'share' => [\Pms\Modules\Galerie\Share::class, 'render'],

@@ -230,6 +230,7 @@ final class Albums
         $main = ImageShrink::encode($image, self::maxBytes(), self::MAX_PIXELS);
         $thumb = ImageShrink::encode($image, self::THUMB_MAX_BYTES, self::MAX_PIXELS, self::THUMB_EDGE, 10, self::THUMB_TARGET_BYTES, 20);
         $color = ImageShrink::averageColor($image);
+        $quality = Quality::measure($image);
 
         $file = bin2hex(random_bytes(8));
         $ext = ImageShrink::extension();
@@ -262,13 +263,61 @@ final class Albums
             'sort' => (int)($last->sort ?? 0) + 10,
             'created' => time(),
             'legacy_key' => $legacyKey,
-        ]);
+            // Faces are counted later in the browser (Front: analyse)
+            'faces' => -1,
+            'score' => Quality::score($quality['sharpness'], $quality['brightness'], $quality['clipped'], -1),
+        ] + $quality);
         if ($id <= 0) {
             @unlink(self::path($picture));
             @unlink(self::path($picture, true));
             return 'Das Bild konnte nicht gespeichert werden.';
         }
         return $id;
+    }
+
+    /**
+     * Stores the faces counted in the browser (-2: counting failed) and the
+     * score; measures the pixels too where that was not done yet (pictures
+     * from before version 1.3).
+     *
+     * @return int The new score
+     */
+    public static function rate(object $picture, int $faces): int
+    {
+        $data = ['faces' => max(-2, min(500, $faces))];
+        if ((int)$picture->sharpness < 0) {
+            $content = @file_get_contents(self::path($picture));
+            $image = $content === false ? false : @imagecreatefromstring($content);
+            if ($image !== false) {
+                $data += Quality::measure($image);
+            }
+        }
+        $merged = (object)($data + (array)$picture);
+        $data['score'] = Quality::score((int)$merged->sharpness, (int)$merged->brightness, (int)$merged->clipped, (int)$data['faces']);
+        Db::update(self::PICTURE, (int)$picture->id, $data);
+        return (int)$data['score'];
+    }
+
+    /**
+     * Pictures whose faces have not been counted yet, oldest first.
+     *
+     * @return list<object>
+     */
+    public static function unrated(int $album = 0, int $limit = 25): array
+    {
+        return Db::select(
+            'SELECT * FROM ' . Db::table(self::PICTURE) . ' WHERE faces = -1 AND file != \'\''
+            . ($album > 0 ? ' AND album = :album' : '') . ' ORDER BY id LIMIT ' . max(1, $limit),
+            $album > 0 ? ['album' => $album] : []
+        );
+    }
+
+    public static function unratedCount(int $album = 0): int
+    {
+        return (int)Db::value(
+            'SELECT COUNT(*) FROM ' . Db::table(self::PICTURE) . ' WHERE faces = -1 AND file != \'\'' . ($album > 0 ? ' AND album = :album' : ''),
+            $album > 0 ? ['album' => $album] : []
+        );
     }
 
     public static function deletePicture(object $picture): void

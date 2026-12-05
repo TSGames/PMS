@@ -58,6 +58,33 @@ final class Api
         $id > 0 ? self::send(['ok' => true, 'id' => $id]) : self::send(['error' => 'Das Album konnte nicht angelegt werden.'], 500);
     }
 
+    /**
+     * offen: pictures whose faces are not counted yet, for the browser to
+     * analyse (public/galerie-faces.js). GET, optional album.
+     */
+    public static function unrated(): void
+    {
+        $album = (int)($_GET['album'] ?? 0);
+        $items = [];
+        foreach (Albums::unrated($album, 20) as $picture) {
+            $items[] = ['id' => (int)$picture->id, 'url' => View::imageUrl($picture, false)];
+        }
+        self::send(['total' => Albums::unratedCount($album), 'items' => $items]);
+    }
+
+    /** bewertung: the counted faces of one picture (POST id, faces; -2 = failed). */
+    public static function rate(): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            self::send(['error' => 'Nur POST'], 405);
+        }
+        $picture = Albums::picture((int)($_POST['id'] ?? 0));
+        if ($picture === null) {
+            self::send(['error' => 'Das Bild gibt es nicht.'], 404);
+        }
+        self::send(['ok' => true, 'score' => Albums::rate($picture, (int)($_POST['faces'] ?? -2))]);
+    }
+
     /** @param array<string, mixed> $payload */
     private static function send(array $payload, int $status = 200): never
     {

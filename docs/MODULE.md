@@ -188,6 +188,33 @@ eingeben“. Ein neuer Code beendet alle bisherigen Zugänge. Nach zehn
 falschen Codes in einer Stunde wird die Adresse eine Stunde gesperrt.
 Angemeldete Backend-Benutzer sehen interne Alben immer.
 
+**Highlights:** Jedes Bild bekommt einen Punktwert (0-100) aus Schärfe,
+Belichtung und der Zahl der Gesichter. Schärfe und Belichtung misst der
+Server beim Hochladen; die Gesichter zählt der Browser im Backend mit
+einem mitgelieferten Erkennungsmodell (rund 7 MB, lädt nur dort, kein
+Bild verlässt die Website, gespeichert wird nur die Anzahl). Neue Bilder
+werden auf der Albumseite gleich danach bewertet, den Altbestand bewertet
+„Jetzt bewerten“ im Reiter „Highlights“. Gruppenfotos zählen am meisten,
+Porträts mit ein, zwei Gesichtern liegen knapp dahinter.
+
+Je Jahr werden daraus die besten Bilder gewählt (Standard 12, unter
+„Zugang & Einstellungen“), verteilt über die Termine: Runde für Runde
+bietet jeder Tag sein nächstbestes Bild an, so füllt kein einzelnes Fest
+das Jahr; fast gleiche Serienbilder kommen nur einmal, bei Gleichstand
+gewinnt ein anderer Monat. An jedem Bild lässt sich „Highlight: immer“
+oder „nie“ einstellen. Der Reiter „Highlights“ zeigt die Auswahl und
+filtert nach Jahr, Punkten und Merkmalen (Gruppen, ohne Gesichter,
+unscharf, dunkel, überbelichtet, noch nicht bewertet). Interne Bilder
+erscheinen nur bei Zugang.
+
+| Platzhalter | Zeigt |
+| --- | --- |
+| `#galerie_highlights#` | die Highlights des neuesten Jahres als wischbare Reihe |
+| `#galerie_highlights_<jahr>#` | die Highlights eines Jahres |
+
+In der Albenübersicht `#galerie#` steht die Reihe über den Alben jedes
+Jahres. Album-Kennungen, die mit `highlights` beginnen, sind vergeben.
+
 **Altbestand übernehmen** liest die bisherige Galerie (`bilder/index.php`)
 vom Server, Standard `bilder/galleries`: je Ordner ein Album, Unterordner
 werden eigene Alben. Aus `2013-11-02-Gero-70` wird „Gero 70“ vom

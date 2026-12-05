@@ -23,9 +23,11 @@ final class Installer
 {
     public const DEFAULT_SOURCE = 'https://raw.githubusercontent.com/TSGames/PMS/master/modules';
 
-    private const EXTENSIONS = ['php', 'sql', 'css', 'js', 'md', 'json', 'png', 'jpg', 'gif', 'webp'];
+    // bin: weights of a model run in the browser (galerie: face detection)
+    private const EXTENSIONS = ['php', 'sql', 'css', 'js', 'md', 'json', 'png', 'jpg', 'gif', 'webp', 'bin'];
     private const MAX_FILES = 200;
-    private const MAX_FILE_BYTES = 1048576;
+    // Room for such a model (about 6 MB); every file is checked against its SHA-256 anyway
+    private const MAX_FILE_BYTES = 8 * 1048576;
 
     /** Where modules come from: an HTTPS address or a local directory. */
     public static function source(): string

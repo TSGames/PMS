@@ -56,3 +56,17 @@ CREATE TABLE IF NOT EXISTS {prefix}mod_galerie_attempt (
   ip TEXT NOT NULL,
   time INTEGER NOT NULL
 );
+
+-- 1.3: quality of each picture for the highlights (see Quality, Highlights).
+-- -1 = not measured yet. sharpness: variance of the Laplacian at 400 px
+-- width; brightness: mean 0-255; clipped: per mille of pixels almost black
+-- or white; hash: 64-bit difference hash as 0/1 text (near duplicates);
+-- faces: counted in the browser, -1 open, -2 failed; score 0-100;
+-- highlight: 0 automatic, 1 always, -1 never.
+ALTER TABLE {prefix}mod_galerie_picture ADD COLUMN sharpness INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE {prefix}mod_galerie_picture ADD COLUMN brightness INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE {prefix}mod_galerie_picture ADD COLUMN clipped INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE {prefix}mod_galerie_picture ADD COLUMN hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE {prefix}mod_galerie_picture ADD COLUMN faces INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE {prefix}mod_galerie_picture ADD COLUMN score INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE {prefix}mod_galerie_picture ADD COLUMN highlight INTEGER NOT NULL DEFAULT 0;

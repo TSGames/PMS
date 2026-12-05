@@ -58,7 +58,9 @@ final class View
 
         foreach ($byYear as $year => $albums) {
             $html .= '<section class="galerie-year" id="galerie-' . self::e((string)$year) . '">'
-                . '<h3>' . self::e((string)$year) . '</h3><div class="galerie-cards">';
+                . '<h3>' . self::e((string)$year) . '</h3>'
+                . self::strip(Highlights::forYear((string)$year, $internal))
+                . '<div class="galerie-cards">';
             foreach ($albums as $album) {
                 $html .= self::card($album);
             }
@@ -79,6 +81,56 @@ final class View
             return '';
         }
         return '<div class="galerie">' . self::albumHtml($album, false) . '</div>';
+    }
+
+    /** #galerie_highlights#: the highlights of the newest year that has some. */
+    public static function latestHighlights(): string
+    {
+        $internal = Access::canSeeInternal();
+        $year = Highlights::latestYear($internal);
+        return $year === '' ? '' : self::highlightsBlock($year, $internal);
+    }
+
+    /** #galerie_highlights_<year>#; null keeps the placeholder for a non-year. */
+    public static function yearHighlights(string $year): ?string
+    {
+        if (preg_match('/^\d{4}$/', $year) !== 1) {
+            return null;
+        }
+        return self::highlightsBlock($year, Access::canSeeInternal());
+    }
+
+    private static function highlightsBlock(string $year, bool $internal): string
+    {
+        $pictures = Highlights::forYear($year, $internal);
+        return $pictures === [] ? '' : '<div class="galerie"><h3 class="galerie-highlights-title">Highlights ' . self::e($year) . '</h3>'
+            . self::strip($pictures) . '</div>';
+    }
+
+    /**
+     * A swipeable row of highlights; opens the lightbox like an album. The
+     * full picture, not the thumbnail: the row shows them large.
+     *
+     * @param list<object> $pictures
+     */
+    private static function strip(array $pictures): string
+    {
+        if ($pictures === []) {
+            return '';
+        }
+        $html = '<div class="galerie-highlights" data-galerie aria-label="Highlights">';
+        foreach ($pictures as $picture) {
+            $caption = implode(' · ', array_filter([
+                (string)$picture->caption,
+                (string)$picture->album_title . ' (' . Albums::germanDate((string)$picture->album_date) . ')',
+            ], static fn(string $part): bool => $part !== ''));
+            $html .= '<a href="' . self::e(self::imageUrl($picture, false)) . '"'
+                . ' data-pswp-width="' . (int)$picture->width . '" data-pswp-height="' . (int)$picture->height . '"'
+                . ' data-caption="' . self::e($caption) . '" style="background-color:' . self::e((string)$picture->color) . '">'
+                . '<img src="' . self::e(self::imageUrl($picture, false)) . '" alt="' . self::e((string)$picture->caption) . '" loading="lazy"'
+                . ' width="' . (int)$picture->width . '" height="' . (int)$picture->height . '"></a>';
+        }
+        return $html . '</div>';
     }
 
     private static function card(object $album): string

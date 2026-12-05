@@ -21,6 +21,9 @@ const PMS_MODULE_ASSET_TYPES = [
     'jpg' => 'image/jpeg',
     'gif' => 'image/gif',
     'webp' => 'image/webp',
+    // Models that run in the browser (galerie: face detection)
+    'json' => 'application/json',
+    'bin' => 'application/octet-stream',
 ];
 
 $module = (string)($_GET['m'] ?? '');

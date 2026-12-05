@@ -101,6 +101,11 @@ an?
   verkleinert (Standard 75 KB) - rund 13.000 Bilder je Gigabyte.
 - Übernahme einer bestehenden Ordner-Galerie samt Beschreibungen und
   Titelbildern.
+- **Highlights des Jahres** automatisch: Jedes Foto wird nach Schärfe,
+  Belichtung und Zahl der Gesichter bewertet - Gruppenfotos vom Auftritt
+  vorn, verwackelte hinten. Die Auswahl verteilt sich über die Termine des
+  Jahres, statt nur ein Fest zu zeigen; von Hand übersteuerbar. Die
+  Gesichtserkennung läuft im Browser, kein Foto geht an Dritte.
 
 ## Starten
 
