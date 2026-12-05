@@ -85,16 +85,16 @@ final class Api
         self::send(['ok' => true, 'score' => Albums::rate($picture, (int)($_POST['faces'] ?? -2))]);
     }
 
-    /** Quality of the JPEGs in a ZIP: high, so converting adds no visible loss. */
-    private const ZIP_JPEG_QUALITY = 90;
+    /** Quality of the JPEGs in a ZIP: a little above the stored WebP, no visible extra loss. */
+    private const ZIP_JPEG_QUALITY = 80;
 
     /**
      * zip: an album (GET album) or the pictures ticked in it (POST album,
      * select[]) as JPEGs in a ZIP file.
      *
      * Only the stored pictures exist (the originals are not kept), so a
-     * JPEG cannot be better than they are; it is written at high quality
-     * so the conversion adds nothing visible. JPEGs are stored in the ZIP
+     * JPEG cannot be better than they are; quality 80 keeps the conversion
+     * from adding visible loss. JPEGs are stored in the ZIP
      * without compression - they do not get smaller anyway.
      */
     public static function zip(): void
