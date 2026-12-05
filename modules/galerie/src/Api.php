@@ -85,6 +85,94 @@ final class Api
         self::send(['ok' => true, 'score' => Albums::rate($picture, (int)($_POST['faces'] ?? -2))]);
     }
 
+    /** Quality of the JPEGs in a ZIP: high, so converting adds no visible loss. */
+    private const ZIP_JPEG_QUALITY = 90;
+
+    /**
+     * zip: an album (GET album) or the pictures ticked in it (POST album,
+     * select[]) as JPEGs in a ZIP file.
+     *
+     * Only the stored pictures exist (the originals are not kept), so a
+     * JPEG cannot be better than they are; it is written at high quality
+     * so the conversion adds nothing visible. JPEGs are stored in the ZIP
+     * without compression - they do not get smaller anyway.
+     */
+    public static function zip(): void
+    {
+        $album = Albums::find((int)($_POST['album_id'] ?? $_GET['album'] ?? 0));
+        if ($album === null) {
+            self::plain('Das Album gibt es nicht.', 404);
+        }
+        $pictures = Albums::pictures((int)$album->id);
+        $suffix = '';
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+            $chosen = array_map('intval', (array)($_POST['select'] ?? []));
+            $pictures = array_values(array_filter($pictures, static fn(object $p): bool => in_array((int)$p->id, $chosen, true)));
+            $suffix = '-auswahl';
+            if ($pictures === []) {
+                self::plain('Bitte zuerst die Bilder markieren, die in die ZIP-Datei sollen.', 400);
+            }
+        }
+        if ($pictures === [] || !class_exists(\ZipArchive::class)) {
+            self::plain($pictures === [] ? 'Das Album enthält keine Bilder.' : 'Der Server kann keine ZIP-Dateien erzeugen.', 400);
+        }
+
+        @set_time_limit(300);
+        $file = tempnam(sys_get_temp_dir(), 'pms-galerie-');
+        $zip = new \ZipArchive();
+        if ($file === false || $zip->open($file, \ZipArchive::OVERWRITE) !== true) {
+            self::plain('Die ZIP-Datei ließ sich nicht anlegen.', 500);
+        }
+
+        $number = 0;
+        $width = max(2, strlen((string)count($pictures)));
+        foreach ($pictures as $picture) {
+            $content = @file_get_contents(Albums::path($picture));
+            $image = $content === false ? false : @imagecreatefromstring($content);
+            if ($image === false) {
+                continue;
+            }
+            ob_start();
+            imagejpeg($image, null, self::ZIP_JPEG_QUALITY);
+            $jpeg = (string)ob_get_clean();
+
+            $number++;
+            $caption = self::fileName((string)$picture->caption);
+            $name = str_pad((string)$number, $width, '0', STR_PAD_LEFT) . ($caption !== '' ? ' ' . $caption : '') . '.jpg';
+            $zip->addFromString($name, $jpeg);
+            $zip->setCompressionName($name, \ZipArchive::CM_STORE);
+        }
+        $zip->close();
+
+        $download = (self::fileName((string)$album->title) ?: 'album') . $suffix . '.zip';
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/zip');
+        header('Content-Length: ' . (string)filesize($file));
+        header('Content-Disposition: attachment; filename="' . (string)preg_replace('/[^A-Za-z0-9._ -]/', '_', $download) . '"; filename*=UTF-8\'\'' . rawurlencode($download));
+        header('Cache-Control: no-store');
+        readfile($file);
+        @unlink($file);
+        exit;
+    }
+
+    /** Text usable as a file name on every system. */
+    private static function fileName(string $text): string
+    {
+        $text = (string)preg_replace('~[\\\\/:*?"<>|\x00-\x1F]+~u', ' ', $text);
+        return mb_substr(trim((string)preg_replace('/\s+/u', ' ', $text), ' .'), 0, 80);
+    }
+
+    /** A short message instead of JSON: the download is opened as a page. */
+    private static function plain(string $message, int $status): never
+    {
+        http_response_code($status);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo $message;
+        exit;
+    }
+
     /** @param array<string, mixed> $payload */
     private static function send(array $payload, int $status = 200): never
     {

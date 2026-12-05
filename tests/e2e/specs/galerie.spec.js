@@ -621,3 +621,44 @@ test('Altbestand: ein großer Ordner läuft in Schritten mit sichtbarem Fortschr
   await expect(page.locator('body')).toContainText('1 Alben angelegt, 60 Bilder übernommen', { timeout: 200000 });
   expect(sql('SELECT COUNT(*) FROM mod_galerie_picture')).toBe('60');
 });
+
+/** Names and first bytes of the entries of a ZIP file. */
+function zipEntries(file) {
+  return JSON.parse(execFileSync('php', ['-r', `
+    $z = new ZipArchive(); $z->open($argv[1]); $out = [];
+    for ($i = 0; $i < $z->numFiles; $i++) {
+      $s = $z->statIndex($i); $data = $z->getFromIndex($i); $info = getimagesizefromstring($data);
+      $out[] = ['name' => $s['name'], 'mime' => $info['mime'] ?? '', 'size' => strlen($data), 'stored' => $s['comp_method'] === 0];
+    }
+    echo json_encode($out);
+  `, file], { encoding: 'utf8' }));
+}
+
+test('Album oder Auswahl als ZIP mit JPG-Dateien herunterladen', async ({ page, request }) => {
+  await enableGallery(page);
+  const album = await createAlbum(page, 'Konzert: Stadtkirche', '2026-05-01');
+  await upload(page, [1, 2, 3].map((n) => makeImage(tmpFile(`z${n}.jpg`), 800, 600, 300 + n)));
+  const ids = sql(`SELECT group_concat(id) FROM (SELECT id FROM mod_galerie_picture WHERE album = ${album} ORDER BY sort, id)`).split(',');
+  exec(`UPDATE mod_galerie_picture SET caption = 'Der Chor / Altarraum' WHERE id = ${ids[0]}`);
+  await page.reload();
+
+  // Whole album
+  const [whole] = await Promise.all([page.waitForEvent('download'), page.locator('a', { hasText: 'Album als ZIP' }).click()]);
+  expect(whole.suggestedFilename()).toBe('Konzert Stadtkirche.zip');
+  const entries = zipEntries(await whole.path());
+  expect(entries.map((e) => e.name)).toEqual(['01 Der Chor Altarraum.jpg', '02.jpg', '03.jpg']);
+  expect(entries.every((e) => e.mime === 'image/jpeg' && e.stored)).toBe(true);
+  // High quality: larger than the stored WebP
+  const webp = Number(sql(`SELECT bytes FROM mod_galerie_picture WHERE id = ${ids[1]}`));
+  expect(entries[1].size).toBeGreaterThan(webp);
+
+  // Ticked pictures only
+  await page.check(`input[name="select[]"][value="${ids[0]}"]`);
+  await page.check(`input[name="select[]"][value="${ids[2]}"]`);
+  const [chosen] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Markierte als ZIP' }).click()]);
+  expect(chosen.suggestedFilename()).toBe('Konzert Stadtkirche-auswahl.zip');
+  expect(zipEntries(await chosen.path()).map((e) => e.name)).toEqual(['01 Der Chor Altarraum.jpg', '02.jpg']);
+
+  // Not for visitors
+  expect((await request.get(`admin/modul/galerie/zip?album=${album}`)).status()).toBe(401);
+});

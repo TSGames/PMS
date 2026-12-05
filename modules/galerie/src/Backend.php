@@ -193,6 +193,7 @@ final class Backend extends Controller
             'Auf der Website: #galerie_' . (string)$album->slug . '# bettet nur dieses Album ein. '
             . count($pictures) . ' Bilder, ' . self::size($bytes) . '.',
             Components::secondary('Alle Alben', $this->url(), 'chevron-left')
+            . ($pictures === [] ? '' : ' ' . Components::secondary('Album als ZIP (JPG)', Registry::adminEndpointUrl('galerie', 'zip') . '?album=' . $id, 'archive'))
         )
             . $this->assets()
             . Html::formOpen($this->action())
@@ -247,6 +248,7 @@ final class Backend extends Controller
             . '<div class="form-card"><div class="form-section"><h3 class="form-section-title">Bilder</h3>'
             . '<div class="galerie-admin-grid">' . $grid . '</div></div>'
             . '<div class="form-actions"><input type="submit" name="pictures" value="Speichern">'
+            . '<button type="submit" formaction="' . Html::e(Registry::adminEndpointUrl('galerie', 'zip')) . '" class="btn btn-secondary" title="Als JPG in einer ZIP-Datei">Markierte als ZIP</button>'
             . '<span class="form-actions-end"><input type="submit" name="pictures_delete" class="danger" value="Markierte löschen"></span></div></div>'
             . Html::formClose();
     }

@@ -178,6 +178,13 @@ verkleinert jedes Bild selbst und schickt es einzeln; der Server codiert es
 noch einmal mit denselben Grenzen. HEIC-Bilder kann der Browser nicht
 lesen, sie werden mit einem Hinweis abgelehnt.
 
+**Herunterladen:** Im Album lädt „Album als ZIP (JPG)“ alle Bilder,
+„Markierte als ZIP“ nur die angehakten - jeweils als JPG in einer
+ZIP-Datei, nur für angemeldete Benutzer. Die Originale bewahrt die Galerie
+nicht auf; die JPGs entstehen aus den gespeicherten Bildern in hoher
+Qualität (90), damit das Umwandeln nichts Sichtbares kostet. Sie sind
+deshalb etwa zwei- bis dreimal so groß wie die gespeicherten Bilder.
+
 **Interne Alben** erscheinen ohne Zugang nirgends, auch nicht in Anzahl
 oder Jahresliste; ihre Bildadressen liefern 404. Unter „Zugang & Einstellungen“ wird ein
 gemeinsamer Code festgelegt (eigener oder zufälliger). Daneben stehen der
