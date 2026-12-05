@@ -596,3 +596,28 @@ test('Highlights: Bilder werden im Browser bewertet, je Jahr ausgewählt und las
   expect(intern).toBeGreaterThan(0);
   await visitor.close();
 });
+
+test('Altbestand: ein großer Ordner läuft in Schritten mit sichtbarem Fortschritt durch', async ({ page }) => {
+  test.setTimeout(240000);
+  fs.rmSync(IMPORT_DIR, { recursive: true, force: true });
+  const folder = path.join(IMPORT_DIR, '2012-07-21-Sommerfest');
+  fs.mkdirSync(folder, { recursive: true });
+  for (let n = 1; n <= 60; n++) {
+    makeImage(path.join(folder, String(n).padStart(2, '0') + '.jpg'), 1600, 1200, 200 + n);
+  }
+
+  await enableGallery(page);
+  await page.goto('admin/modul/galerie?tab=import&pfad=galerie-import-test');
+  await submit(page, 'input[name="legacy_import"]');
+
+  // At least one intermediate page with the progress
+  await expect(page.locator('.galerie-import-progress progress')).toBeVisible();
+  const firstValue = Number(await page.locator('.galerie-import-progress progress').getAttribute('value'));
+  expect(firstValue).toBeGreaterThan(0);
+  expect(firstValue).toBeLessThan(60);
+  await expect(page.locator('.galerie-import-progress')).toContainText('von 60 Bildern übernommen');
+
+  // It continues by itself until done
+  await expect(page.locator('body')).toContainText('1 Alben angelegt, 60 Bilder übernommen', { timeout: 200000 });
+  expect(sql('SELECT COUNT(*) FROM mod_galerie_picture')).toBe('60');
+});

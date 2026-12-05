@@ -42,6 +42,9 @@ final class Backend extends Controller
         'offen' => ['Noch nicht bewertet', 'p.faces = -1'],
     ];
 
+    /** Seconds per step of the import; the progress shows between steps. */
+    private const IMPORT_STEP_SECONDS = 5.0;
+
     /** Session key: folder and selection of a running import. */
     private const IMPORT_SESSION = 'mod_galerie_import';
 
@@ -606,7 +609,8 @@ final class Backend extends Controller
 
         /** @var array<string, bool> $selected */
         $selected = $state['selected'];
-        $result = LegacyImport::run($state['base'], $selected);
+        // Short steps: the page only changes between two of them
+        $result = LegacyImport::run($state['base'], $selected, self::IMPORT_STEP_SECONDS);
         $state['pictures'] = (int)$state['pictures'] + $result['pictures'];
         $state['albums'] = (int)$state['albums'] + $result['albums'];
         $state['errors'] = array_slice(array_merge((array)$state['errors'], $result['errors']), -50);
@@ -620,16 +624,28 @@ final class Backend extends Controller
             $this->redirect(['tab' => 'import', 'pfad' => Request::string('pfad', LegacyImport::DEFAULT_PATH)]);
         }
 
+        $done = (int)$state['pictures'];
+        $total = $done + $result['remaining'];
+        $percent = $total > 0 ? (int)floor(100 * $done / $total) : 0;
+
         return Components::pageHeader('Altbestand wird übernommen')
+            . $this->assets()
             . Html::formOpen($this->action(), ['tab' => 'import'])
             . Html::hidden('pfad', Request::string('pfad'))
-            . '<div class="form-card"><div class="form-section">'
-            . '<p>Bisher ' . (int)$state['albums'] . ' Alben angelegt und ' . (int)$state['pictures'] . ' Bilder übernommen; noch etwa '
-            . $result['remaining'] . ' Bilder. Die Seite setzt von selbst fort; das Fenster bitte offen lassen.</p>'
+            . '<div class="form-card"><div class="form-section galerie-import-progress">'
+            . '<progress value="' . $done . '" max="' . max(1, $total) . '">' . $percent . ' %</progress>'
+            . '<p><strong>' . $percent . ' %</strong> - ' . $done . ' von ' . $total . ' Bildern übernommen, '
+            . (int)$state['albums'] . ' Alben angelegt.</p>'
+            . '<p class="galerie-import-running" data-galerie-running hidden>Läuft … nächster Schritt wird übernommen.</p>'
+            . '<p class="field-hint">Die Seite setzt alle paar Sekunden von selbst fort. Das Fenster bitte offen und im Vordergrund lassen: '
+            . 'Handys halten Seiten im Hintergrund an. Steht die Anzeige länger als eine Minute, „Weiter“ antippen - es geht dort weiter, wo es aufgehört hat.</p>'
             . '</div><div class="form-actions"><input type="submit" name="legacy_continue" value="Weiter" data-galerie-autosubmit>'
             . Html::button('Anhalten', $this->url(['tab' => 'import']), 'btn btn-secondary') . '</div></div>'
             . Html::formClose()
-            . '<script>setTimeout(function () { var b = document.querySelector("[data-galerie-autosubmit]"); if (b) { b.click(); } }, 500);</script>';
+            . '<script>setTimeout(function () {'
+            . ' var b = document.querySelector("[data-galerie-autosubmit]"), r = document.querySelector("[data-galerie-running]");'
+            . ' if (!b) { return; } if (r) { r.hidden = false; } b.click(); b.disabled = true; b.value = "Läuft …";'
+            . ' }, 300);</script>';
     }
 
     // -----------------------------------------------------------------
