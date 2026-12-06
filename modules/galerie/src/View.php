@@ -66,9 +66,10 @@ final class View
         }
 
         if ($year !== '') {
+            $highlights = Highlights::forYear($year, $internal);
             $html .= '<section class="galerie-year" id="galerie-' . self::e($year) . '">'
-                . '<h3>' . self::e($year) . '</h3>'
-                . self::strip(Highlights::forYear($year, $internal))
+                . ($highlights === [] ? '' : '<h3 class="galerie-highlights-title">Highlights ' . self::e($year) . '</h3>' . self::strip($highlights))
+                . '<h3 class="galerie-albums-title">Alben ' . self::e($year) . '</h3>'
                 . '<div class="galerie-cards">';
             foreach ($byYear[$year] as $album) {
                 $html .= self::card($album);

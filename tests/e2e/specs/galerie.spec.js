@@ -583,6 +583,7 @@ test('Highlights: Bilder werden im Browser bewertet, je Jahr ausgewählt und las
   const visitor = await browser.newPage();
   await visitor.goto('index.php?item=2');
   await expect(visitor.locator('#galerie-2026 .galerie-highlights a')).toHaveCount(5);
+  await expect(visitor.locator('#galerie-2026 h3')).toHaveText(['Highlights 2026', 'Alben 2026']);
   await visitor.locator('#galerie-2026 .galerie-highlights a').first().click();
   await expect(visitor.locator('.pswp__caption')).toContainText('Sommerfest (04.07.2026)');
   await visitor.keyboard.press('Escape');
