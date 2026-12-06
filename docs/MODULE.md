@@ -164,7 +164,7 @@ für neue Bilder. Die Dateien liegen außerhalb des Webroots unter
 
 | Platzhalter | Zeigt |
 | --- | --- |
-| `#galerie#` | alle Alben nach Jahren, darüber die Jahre zum Springen; ein Tipp öffnet das Album auf derselben Seite (`?album=<kennung>`) |
+| `#galerie#` | die Alben eines Jahres, das neueste zuerst; darüber die Jahre zum Umschalten (`?jahr=2016`), darunter Verweise auf das Jahr davor und danach; ein Tipp öffnet das Album auf derselben Seite (`?album=<kennung>`) |
 | `#galerie_<kennung>#` | ein einzelnes Album; die Kennung steht im Backend über dem Album |
 
 Auf der Website öffnet ein Bild eine Lightbox, die sich auf dem Handy wie

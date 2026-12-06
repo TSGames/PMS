@@ -20,6 +20,9 @@ final class View
 {
     public const ALBUM_PARAM = 'album';
 
+    /** Year shown by #galerie# (?jahr=2016); the newest without it. */
+    public const YEAR_PARAM = 'jahr';
+
     public static function overview(): string
     {
         $internal = Access::canSeeInternal();
@@ -44,27 +47,45 @@ final class View
             $byYear[$year][] = $album;
         }
 
+        // One year per page: all years at once made a page without end
+        $years = array_map('strval', array_keys($byYear));
+        $chosen = $_GET[self::YEAR_PARAM] ?? '';
+        $year = is_string($chosen) && in_array($chosen, $years, true) ? $chosen : ($years[0] ?? '');
+
         $html = '<div class="galerie">';
         if ($byYear === []) {
             $html .= '<p class="galerie-empty">Noch keine Alben.</p>';
         }
         if (count($byYear) > 1) {
             $html .= '<nav class="galerie-years" aria-label="Jahre">';
-            foreach (array_keys($byYear) as $year) {
-                $html .= '<a href="#galerie-' . self::e((string)$year) . '">' . self::e((string)$year) . '</a>';
+            foreach ($years as $option) {
+                $html .= '<a href="' . self::e(self::yearUrl($option)) . '"'
+                    . ($option === $year ? ' class="is-active" aria-current="page"' : '') . '>' . self::e($option) . '</a>';
             }
             $html .= '</nav>';
         }
 
-        foreach ($byYear as $year => $albums) {
-            $html .= '<section class="galerie-year" id="galerie-' . self::e((string)$year) . '">'
-                . '<h3>' . self::e((string)$year) . '</h3>'
-                . self::strip(Highlights::forYear((string)$year, $internal))
+        if ($year !== '') {
+            $html .= '<section class="galerie-year" id="galerie-' . self::e($year) . '">'
+                . '<h3>' . self::e($year) . '</h3>'
+                . self::strip(Highlights::forYear($year, $internal))
                 . '<div class="galerie-cards">';
-            foreach ($albums as $album) {
+            foreach ($byYear[$year] as $album) {
                 $html .= self::card($album);
             }
-            $html .= '</div></section>';
+            $html .= '</div>';
+
+            // On to the neighbouring years without scrolling back up
+            $index = array_search($year, $years, true);
+            $newer = $index !== false && $index > 0 ? $years[$index - 1] : null;
+            $older = $index !== false ? ($years[$index + 1] ?? null) : null;
+            if ($newer !== null || $older !== null) {
+                $html .= '<nav class="galerie-pager" aria-label="Weitere Jahre">'
+                    . ($newer !== null ? '<a href="' . self::e(self::yearUrl($newer)) . '">&#8249; ' . self::e($newer) . '</a>' : '<span></span>')
+                    . ($older !== null ? '<a href="' . self::e(self::yearUrl($older)) . '">' . self::e($older) . ' &#8250;</a>' : '')
+                    . '</nav>';
+            }
+            $html .= '</section>';
         }
 
         return $html . self::accessBox($internal) . '</div>';
@@ -234,6 +255,17 @@ final class View
             $query[self::ALBUM_PARAM] = $slug;
         }
         return $path . ($query === [] ? '' : '?' . http_build_query($query));
+    }
+
+    /** This page with ?jahr=<year>, without an open album. */
+    private static function yearUrl(string $year): string
+    {
+        $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+        $path = (string)parse_url($uri, PHP_URL_PATH);
+        parse_str((string)parse_url($uri, PHP_URL_QUERY), $query);
+        unset($query[self::ALBUM_PARAM], $query['zugang']);
+        $query[self::YEAR_PARAM] = $year;
+        return $path . '?' . http_build_query($query);
     }
 
     private static function currentPath(): string

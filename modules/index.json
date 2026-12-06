@@ -3,17 +3,17 @@
         {
             "id": "galerie",
             "name": "Galerie",
-            "version": "1.4.1",
+            "version": "1.5.0",
             "description": "Fotoalben, öffentlich oder nur mit Zugangscode (auch als QR-Link); Bilder werden beim Hochladen verkleinert (Standard höchstens 75 KB, einstellbar). Lightbox mit Wischgesten.",
             "files": {
-                "module.php": "f79e07cf813a5f289ac35b84c5d2c281734de4ca19b52cdbe5c47561aaf7e024",
+                "module.php": "0232d33c385d2a1c8fd70628fd430152bc8d16a1512195bdf0c8123768006863",
                 "public/face-api.js": "2cecd93a64dc4382c50077bc35cb304f55aca215a26860beeb9b6defe6da01c7",
                 "public/faces-model.bin": "2835640602d53718aa6ae9a42896327eaa21beefed056c218d32ca7d79e1e2f8",
                 "public/faces-model.json": "888f744dffbc84f5f060d1f8427d9742341943a2dfaaf9205d10029b7e7a2955",
                 "public/galerie-admin.css": "b246b27be4bec764bed77fa1d8cd0320092aa6f5ad47abf9cc3c777115de79c9",
                 "public/galerie-admin.js": "0d3199b4c9521772649433ab141fdcd818c9c3499c256f738a80fcb28f81dff7",
-                "public/galerie.css": "d7c2af4ce571bf5f576e38b601b3f56cae40dab8daca441a0ed6fe5ccc99e790",
-                "public/galerie.js": "a2beccef4d6812eea200bd6a2dd3a07da97aa664038e51bc68b88b2415c839e7",
+                "public/galerie.css": "4ecac424e845f8541c2043261de30222d0e477b0fcca6537a7a62b3c19b215e0",
+                "public/galerie.js": "61501d11d9b3cf8df9fa91377adc45fb3cae69b0d8f7b8ba5f9bd6281e5d69a3",
                 "public/photoswipe.css": "b0eaaae0b9de064d25e2f18517b9011a526d9b2142376e1c0febd096cebab9f3",
                 "public/photoswipe.js": "9c7ac96d9ab89e314c42a29485e428f6ea89f410589e089cddefbbb57313a0f8",
                 "public/qrcode.js": "78de0f56a49caff7875c96a18edebbc9fe4ea89c7eff4ef220dd889845936cc9",
@@ -27,7 +27,7 @@
                 "src/LegacyImport.php": "7a0889eeb98020ba8678d41d9a6e3ff8b9054d2dd34a0f477b7c1195ee1100e0",
                 "src/Quality.php": "c2ad1c858d7f7be6d878b54d329f52a64d8a3a2006f00754d7a3730378b0a71d",
                 "src/Share.php": "6d2de554b6e08c2e8bf7240aa669e8f1d742048256c458d094380f0db5bfd551",
-                "src/View.php": "fa6d2ad28e22129576a1eeb4167d98beae69ad9798754f74931970d4a7a49854"
+                "src/View.php": "d6443f6981e5560c109b68bcbdda8e6b47567d06ef5a567c8fef005ddca17279"
             }
         },
         {

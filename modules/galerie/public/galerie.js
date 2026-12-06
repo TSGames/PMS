@@ -122,6 +122,12 @@
     }
 
     function start() {
+        // The chosen year in view, even far along the row of years
+        var active = document.querySelector('.galerie-years .is-active');
+        if (active && active.parentNode.scrollWidth > active.parentNode.clientWidth) {
+            active.parentNode.scrollLeft = active.offsetLeft - (active.parentNode.clientWidth - active.offsetWidth) / 2;
+        }
+
         var grids = Array.prototype.slice.call(document.querySelectorAll('[data-galerie]'));
         if (grids.length === 0 || !script) {
             return;

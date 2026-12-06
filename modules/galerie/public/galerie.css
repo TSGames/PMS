@@ -3,8 +3,16 @@
 .galerie { margin: 16px 0; text-align: left; }
 .galerie img { display: block; border: 0; margin: 0; padding: 0; float: none; max-width: none; box-shadow: none; }
 
+/* The swipeable rows must not widen the page. Site templates often put
+   the content into a table cell, and a cell grows to the widest content it
+   reports - a scroll row reports its full length. A tiny width plus
+   min-width: 100% makes it report almost nothing and still fill the cell. */
+.galerie .galerie-years,
+.galerie .galerie-highlights { width: 1px; min-width: 100%; box-sizing: border-box; }
+
 /* Year chips: one row, swipeable sideways on phones */
 .galerie-years {
+    position: relative;
     display: flex;
     gap: 8px;
     overflow-x: auto;
@@ -27,6 +35,18 @@
     line-height: 1.2;
 }
 .galerie .galerie-years a:hover { background: #e2e2e2; }
+.galerie .galerie-years a.is-active { background: #333; color: #fff; }
+
+/* Previous / next year below the albums */
+.galerie-pager { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0 4px; }
+.galerie .galerie-pager a {
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: #f0f0f0;
+    color: #333;
+    font-weight: 600;
+    text-decoration: none;
+}
 
 .galerie-year { scroll-margin-top: 12px; }
 .galerie-year h3 { margin: 18px 0 10px; }

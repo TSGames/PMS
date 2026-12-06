@@ -183,7 +183,14 @@ test('Website: Alben nach Jahr, Album öffnet sich, Lightbox mit Wischen und Zur
   await logout(page);
   await page.goto('index.php?item=2');
   await expect(page.locator('.galerie-years a')).toHaveText(['2026', '2025']);
-  await expect(page.locator('.galerie-card')).toHaveCount(2); // the empty album stays hidden
+  // One year per page, the newest first; the empty album stays hidden
+  await expect(page.locator('.galerie-years a.is-active')).toHaveText('2026');
+  await expect(page.locator('.galerie-card')).toHaveCount(1);
+  await page.locator('.galerie-pager a', { hasText: '2025' }).click();
+  await expect(page).toHaveURL(/jahr=2025/);
+  await expect(page.locator('.galerie-card')).toHaveCount(1);
+  await expect(page.locator('.galerie-card')).toContainText('Weihnachtsfeier');
+  await page.locator('.galerie-years a', { hasText: '2026' }).click();
   await expect(page.locator('#galerie-2026 .galerie-card')).toContainText('Sommerfest');
   await expect(page.locator('#galerie-2026 .galerie-card')).toContainText('04.07.2026 · 2 Bilder');
   await expectNoPhpError(page);
@@ -213,7 +220,8 @@ test('Website: Alben nach Jahr, Album öffnet sich, Lightbox mit Wischen und Zur
   await expect(lightbox).toHaveCount(0);
 
   await page.locator('.galerie-back a').click();
-  await expect(page.locator('.galerie-card')).toHaveCount(2);
+  await expect(page.locator('.galerie-years a.is-active')).toHaveText('2026');
+  await expect(page.locator('.galerie-card')).toHaveCount(1);
 });
 
 test('Handy: drei Spalten, Wischen blättert, nach unten wischen schließt', async ({ browser }) => {
@@ -661,4 +669,34 @@ test('Album oder Auswahl als ZIP mit JPG-Dateien herunterladen', async ({ page, 
 
   // Not for visitors
   expect((await request.get(`admin/modul/galerie/zip?album=${album}`)).status()).toBe(401);
+});
+
+test('Handy: wischbare Reihen machen eine Tabellen-Vorlage nicht breiter als den Bildschirm', async ({ browser }) => {
+  test.setTimeout(180000);
+  // Templates such as maennerchor.net keep the content in a table on phones;
+  // the scroll rows (years, highlights) once widened that table to 713 px.
+  const admin = await browser.newPage();
+  await login(admin, 'admin');
+  await enableGallery(admin);
+  await createAlbum(admin, 'Konzert', '2026-05-01');
+  await upload(admin, [1, 2, 3, 4, 5].map((n) => makeImage(tmpFile(`w${n}.jpg`), 1600, 1200, 400 + n)));
+  for (const year of ['2025', '2024', '2023']) {
+    await createAlbum(admin, 'Fest ' + year, year + '-06-01');
+    await upload(admin, [makeImage(tmpFile(`y${year}.jpg`), 800, 600, Number(year))]);
+  }
+  exec("UPDATE item SET content = '<table class=\"content_table\"><tr><td>#galerie#</td></tr></table>' WHERE id = 2");
+  await admin.close();
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.route(/index\.php/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('<head>', '<head><meta name="viewport" content="width=device-width, initial-scale=1">') });
+  });
+  await page.goto('index.php?item=2');
+  await expect(page.locator('.galerie-highlights a').first()).toBeVisible();
+  const width = await page.evaluate(() => document.querySelector('table.content_table').getBoundingClientRect().width);
+  const content = await page.evaluate(() => document.querySelector('table.content_table').parentElement.getBoundingClientRect().width);
+  expect(width).toBeLessThanOrEqual(content + 1);
+  await context.close();
 });
