@@ -323,7 +323,12 @@ final class UserController extends Controller
             \Pms\Module\Access::forget($id);
             return;
         }
-        $modules = array_values(array_filter((array)($_POST['module_access'] ?? []), 'is_string'));
+        $modules = [];
+        foreach ((array)($_POST['module_access'] ?? []) as $module) {
+            if (is_string($module)) {
+                $modules[] = $module;
+            }
+        }
         \Pms\Module\Access::set($id, $modules);
     }
 
