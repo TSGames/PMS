@@ -86,6 +86,7 @@ final class ImageShrink
      * 5 KB for detailed pictures).
      *
      * @return array{data: string, width: int, height: int, quality: int}
+     * @throws \RuntimeException when GD produces no image data
      */
     public static function encode(
         \GdImage $source,
@@ -203,12 +204,14 @@ final class ImageShrink
     private static function encodeAt(\GdImage $image, int $quality): string
     {
         ob_start();
-        if (self::webpSupported()) {
-            imagewebp($image, null, $quality);
-        } else {
-            imagejpeg($image, null, $quality);
+        $ok = self::webpSupported() ? imagewebp($image, null, $quality) : imagejpeg($image, null, $quality);
+        $data = (string)ob_get_clean();
+        // An empty result must not pass as "very small": it would be stored
+        // as an empty file, a broken picture in the browser
+        if (!$ok || $data === '') {
+            throw new \RuntimeException('Encoding the image failed');
         }
-        return (string)ob_get_clean();
+        return $data;
     }
 
     private static function resize(\GdImage $source, int $width, int $height): \GdImage

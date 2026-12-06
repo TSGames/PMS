@@ -75,6 +75,12 @@ final class Backend extends Controller
         if (Request::submitted('access_code')) {
             $this->saveCode();
         }
+        if (Request::submitted('repair_thumbs')) {
+            $this->repairThumbs();
+        }
+        if (Request::submitted('repair_rows')) {
+            return $this->confirmRemoveRows();
+        }
         if (Request::submitted('highlights_save')) {
             $this->saveHighlights();
         }
@@ -356,7 +362,8 @@ final class Backend extends Controller
 
         $total = Albums::totalBytes();
         $quota = Albums::quotaMb() * 1024 * 1024;
-        $usage = '<div class="notice' . ($total > $quota ? ' notice-warn' : '') . '">Speicher: ' . self::size($total)
+        $html = $this->filesNotice();
+        $usage = $html . '<div class="notice' . ($total > $quota ? ' notice-warn' : '') . '">Speicher: ' . self::size($total)
             . ' von ' . self::size($quota) . ' (Warnschwelle, unter „Zugang & Einstellungen“ einstellbar)'
             . ($total > $quota ? ' - die Warnschwelle ist überschritten.' : '') . '</div>';
 
@@ -664,6 +671,16 @@ final class Backend extends Controller
             $this->redirect();
         }
 
+        if ($kind === 'rows') {
+            $count = 0;
+            foreach (Albums::missingFiles()['files'] as $picture) {
+                Albums::deletePicture($picture);
+                $count++;
+            }
+            Flash::success($count === 1 ? '1 Eintrag ohne Bilddatei gelöscht.' : $count . ' Einträge ohne Bilddatei gelöscht.');
+            $this->redirect();
+        }
+
         if ($kind === 'pictures' && Albums::find($id) !== null) {
             $count = 0;
             foreach (Request::intList('delete_pictures') as $pid) {
@@ -702,6 +719,74 @@ final class Backend extends Controller
                 . Html::e($this->url($tab === 'albums' ? [] : ['tab' => $tab])) . '">' . Html::e($label) . '</a>';
         }
         return $html . '</nav>';
+    }
+
+    // -----------------------------------------------------------------
+    // Missing files
+    // -----------------------------------------------------------------
+
+    /** A hint with the repair buttons when files are missing on disk. */
+    private function filesNotice(): string
+    {
+        $missing = Albums::missingFiles();
+        $thumbs = count($missing['thumbs']);
+        $files = count($missing['files']);
+        if ($thumbs === 0 && $files === 0) {
+            return '';
+        }
+        $text = [];
+        if ($thumbs > 0) {
+            $text[] = $thumbs === 1 ? '1 Vorschaubild fehlt oder ist kaputt' : $thumbs . ' Vorschaubilder fehlen oder sind kaputt';
+        }
+        if ($files > 0) {
+            $text[] = $files === 1 ? '1 Eintrag hat keine Bilddatei mehr' : $files . ' Einträge haben keine Bilddatei mehr';
+        }
+        return Html::formOpen($this->action())
+            . '<div class="notice notice-warn galerie-repair"><span>' . Html::e(implode(', ', $text)) . '.</span> '
+            . ($thumbs > 0 ? '<button type="submit" name="repair_thumbs" value="1" class="btn btn-secondary btn-sm">Vorschaubilder neu erzeugen</button> ' : '')
+            . ($files > 0 ? '<button type="submit" name="repair_rows" value="1" class="btn btn-secondary btn-sm">Einträge ohne Bilddatei löschen</button>' : '')
+            . '</div>'
+            . Html::formClose();
+    }
+
+    private function repairThumbs(): never
+    {
+        if ($this->checkToken()) {
+            @set_time_limit(300);
+            $done = 0;
+            $failed = 0;
+            foreach (Albums::missingFiles()['thumbs'] as $picture) {
+                Albums::rebuildThumb($picture) ? $done++ : $failed++;
+            }
+            $failed === 0
+                ? Flash::success($done === 1 ? '1 Vorschaubild neu erzeugt.' : $done . ' Vorschaubilder neu erzeugt.')
+                : Flash::error($done . ' Vorschaubilder neu erzeugt, ' . $failed . ' ließen sich nicht erzeugen (Bilddatei unlesbar).');
+        }
+        $this->redirect();
+    }
+
+    /** Asks before removing rows whose picture file is gone. */
+    private function confirmRemoveRows(): ?string
+    {
+        if (!$this->checkToken()) {
+            return null;
+        }
+        $rows = Albums::missingFiles()['files'];
+        if ($rows === []) {
+            $this->redirect();
+        }
+        $albums = [];
+        foreach ($rows as $picture) {
+            $album = Albums::find((int)$picture->album);
+            $title = $album !== null ? (string)$album->title : 'Album ' . (int)$picture->album;
+            $albums[$title] = ($albums[$title] ?? 0) + 1;
+        }
+        $list = '';
+        foreach ($albums as $title => $count) {
+            $list .= '<li>' . Html::e($title) . ': ' . $count . '</li>';
+        }
+        return $this->confirm('rows', 0, count($rows) === 1 ? '1 Eintrag ohne Bilddatei löschen?' : count($rows) . ' Einträge ohne Bilddatei löschen?',
+            'Die Bilder selbst sind schon weg; gelöscht werden nur die Einträge, die auf sie zeigen. Betroffene Alben: ' . strip_tags(str_replace('</li><li>', ', ', $list)));
     }
 
     // -----------------------------------------------------------------

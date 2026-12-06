@@ -230,8 +230,13 @@ final class Albums
             return $image;
         }
 
-        $main = ImageShrink::encode($image, self::maxBytes(), self::MAX_PIXELS);
-        $thumb = ImageShrink::encode($image, self::THUMB_MAX_BYTES, self::MAX_PIXELS, self::THUMB_EDGE, 10, self::THUMB_TARGET_BYTES, 20);
+        try {
+            $main = ImageShrink::encode($image, self::maxBytes(), self::MAX_PIXELS);
+            $thumb = ImageShrink::encode($image, self::THUMB_MAX_BYTES, self::MAX_PIXELS, self::THUMB_EDGE, 10, self::THUMB_TARGET_BYTES, 20);
+        } catch (\RuntimeException $error) {
+            error_log('PMS galerie: ' . $error->getMessage());
+            return 'Das Bild ließ sich nicht umwandeln. Bitte erneut hochladen.';
+        }
         $color = ImageShrink::averageColor($image);
         $quality = Quality::measure($image);
 
@@ -271,6 +276,13 @@ final class Albums
             'score' => Quality::score($quality['sharpness'], $quality['brightness'], $quality['clipped'], max(-1, min(500, $faces))),
         ] + $quality);
         if ($id <= 0) {
+            // The row may exist although the database reported a problem:
+            // then the files must stay, or the picture is left without them
+            $stored = (int)Db::value('SELECT id FROM ' . Db::table(self::PICTURE) . ' WHERE file = :file', ['file' => $file]);
+            if ($stored > 0) {
+                error_log('PMS galerie: insert reported a failure, but picture ' . $stored . ' exists: ' . Db::lastError());
+                return $stored;
+            }
             @unlink(self::path($picture));
             @unlink(self::path($picture, true));
             // The reason belongs in the message: only logged-in users see it,
@@ -333,6 +345,55 @@ final class Albums
         @unlink(self::path($picture, true));
         Db::delete(self::PICTURE, (int)$picture->id);
         Db::execute('UPDATE ' . Db::table(self::ALBUM) . ' SET cover = 0 WHERE cover = :id', ['id' => (int)$picture->id]);
+    }
+
+    /**
+     * Pictures whose files are missing on disk.
+     *
+     * @return array{thumbs: list<object>, files: list<object>} thumbs: the
+     *         picture is there but its thumbnail is missing, empty or not a
+     *         readable image; files: the picture itself is gone (a row
+     *         without file)
+     */
+    public static function missingFiles(): array
+    {
+        $result = ['thumbs' => [], 'files' => []];
+        foreach (Db::select('SELECT * FROM ' . Db::table(self::PICTURE) . " WHERE file != ''") as $picture) {
+            if (!is_file(self::path($picture))) {
+                $result['files'][] = $picture;
+            } elseif (!is_file(self::path($picture, true)) || @getimagesize(self::path($picture, true)) === false) {
+                $result['thumbs'][] = $picture;
+            }
+        }
+        return $result;
+    }
+
+    /** Makes the thumbnail anew from the stored picture. */
+    public static function rebuildThumb(object $picture): bool
+    {
+        $content = @file_get_contents(self::path($picture));
+        $image = $content === false ? false : @imagecreatefromstring($content);
+        if ($image === false) {
+            return false;
+        }
+        try {
+            $thumb = ImageShrink::encode($image, self::THUMB_MAX_BYTES, self::MAX_PIXELS, self::THUMB_EDGE, 10, self::THUMB_TARGET_BYTES, 20);
+        } catch (\RuntimeException $error) {
+            return false;
+        }
+        $directory = dirname(self::path($picture, true));
+        if (!is_dir($directory) && !@mkdir($directory, 0755, true)) {
+            return false;
+        }
+        if (@file_put_contents(self::path($picture, true), $thumb['data']) === false) {
+            return false;
+        }
+        Db::update(self::PICTURE, (int)$picture->id, [
+            'thumb_width' => $thumb['width'],
+            'thumb_height' => $thumb['height'],
+            'thumb_bytes' => strlen($thumb['data']),
+        ]);
+        return true;
     }
 
     /** Swaps a picture with its neighbour; $direction -1 = forward, 1 = back. */

@@ -716,3 +716,40 @@ test('Ohne Häkchen „Personen gleich mit erkennen“ wird erst später bewerte
   await page.locator('[data-rate-start]').click();
   await expect.poll(() => sql(`SELECT COUNT(*) FROM mod_galerie_picture WHERE album = ${album} AND faces = -1`), { timeout: 120000 }).toBe('0');
 });
+
+test('Fehlende Vorschaubilder werden neu erzeugt, Einträge ohne Bilddatei nach Rückfrage gelöscht', async ({ page, request }) => {
+  test.setTimeout(120000);
+  await enableGallery(page);
+  const album = await createAlbum(page, 'Reparatur', '2026-04-04');
+  await upload(page, [1, 2, 3].map((n) => makeImage(tmpFile(`r${n}.jpg`), 800, 600, 600 + n)));
+  const rows = sql(`SELECT group_concat(id || ':' || file || '.' || ext) FROM mod_galerie_picture WHERE album = ${album}`).split(',');
+  const dir = path.join(REPO, 'tests', '.runtime', 'files', 'default', 'galerie', String(album));
+  const [thumbId, thumbFile] = rows[0].split(':');
+  const [goneId, goneFile] = rows[1].split(':');
+  fs.rmSync(path.join(dir, 'thumb', thumbFile));
+  // A thumbnail that is there but no picture (an empty or broken file)
+  const [brokenId, brokenFile] = rows[2].split(':');
+  fs.writeFileSync(path.join(dir, 'thumb', brokenFile), '');
+  fs.rmSync(path.join(dir, goneFile));
+  fs.rmSync(path.join(dir, 'thumb', goneFile));
+  expect((await page.request.get(`module.php?m=galerie&e=bild&id=${thumbId}&t=1`)).status()).toBe(404);
+
+  await page.goto('admin/modul/galerie');
+  const notice = page.locator('.galerie-repair');
+  await expect(notice).toContainText('2 Vorschaubilder fehlen oder sind kaputt, 1 Eintrag hat keine Bilddatei mehr');
+
+  await submit(page, 'button[name="repair_thumbs"]');
+  await expect(page.locator('body')).toContainText('2 Vorschaubilder neu erzeugt.');
+  expect(fs.existsSync(path.join(dir, 'thumb', thumbFile))).toBe(true);
+  expect(fs.statSync(path.join(dir, 'thumb', brokenFile)).size).toBeGreaterThan(100);
+  expect(brokenId).not.toBe(thumbId);
+  expect((await page.request.get(`module.php?m=galerie&e=bild&id=${thumbId}&t=1`)).headers()['content-type']).toBe('image/webp');
+
+  await submit(page, 'button[name="repair_rows"]');
+  await expect(page.locator('body')).toContainText('1 Eintrag ohne Bilddatei löschen?');
+  expect(sql(`SELECT COUNT(*) FROM mod_galerie_picture WHERE id = ${goneId}`)).toBe('1');
+  await submit(page, 'input[name="confirm_delete"]');
+  await expect(page.locator('body')).toContainText('1 Eintrag ohne Bilddatei gelöscht.');
+  expect(sql(`SELECT COUNT(*) FROM mod_galerie_picture WHERE album = ${album}`)).toBe('2');
+  await expect(page.locator('.galerie-repair')).toHaveCount(0);
+});
