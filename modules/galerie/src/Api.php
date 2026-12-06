@@ -23,7 +23,9 @@ final class Api
             self::send(['error' => 'Das Bild ist nicht angekommen (zu groß?).'], 400);
         }
 
-        $result = Albums::addPicture($album, (string)$file['tmp_name'], trim((string)($_POST['caption'] ?? '')));
+        // Faces counted in the browser before the upload; missing = rate later
+        $faces = isset($_POST['faces']) && preg_match('/^\d{1,3}$/', (string)$_POST['faces']) === 1 ? (int)$_POST['faces'] : -1;
+        $result = Albums::addPicture($album, (string)$file['tmp_name'], trim((string)($_POST['caption'] ?? '')), '', $faces);
         if (is_string($result)) {
             self::send(['error' => $result], 422);
         }
@@ -33,6 +35,7 @@ final class Api
             'ok' => true,
             'id' => $result,
             'bytes' => (int)($picture->bytes ?? 0),
+            'faces' => (int)($picture->faces ?? -1),
             'thumb' => \Pms\Module\Registry::endpointUrl('galerie', 'bild', ['id' => $result, 't' => 1]),
         ]);
     }

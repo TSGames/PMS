@@ -549,7 +549,7 @@ test('Highlights: Bilder werden im Browser bewertet, je Jahr ausgewählt und las
   await enableGallery(page);
   const fest = await createAlbum(page, 'Sommerfest', '2026-07-04');
   await upload(page, [1, 2, 3, 4, 5].map((n) => makeImage(tmpFile(`f${n}.jpg`), 800, 600, 100 + n)));
-  // The album page rates the new pictures by itself, then reloads
+  // "Personen gleich mit erkennen" (on by default) counts faces before each upload
   await expect.poll(() => sql('SELECT COUNT(*) FROM mod_galerie_picture WHERE faces = -1'), { timeout: 120000 }).toBe('0');
   await page.waitForLoadState('load');
   await expect(page.locator('[data-rate-status]')).toHaveText('Alle Bilder sind bewertet.', { timeout: 15000 });
@@ -700,4 +700,19 @@ test('Handy: wischbare Reihen machen eine Tabellen-Vorlage nicht breiter als den
   const content = await page.evaluate(() => document.querySelector('table.content_table').parentElement.getBoundingClientRect().width);
   expect(width).toBeLessThanOrEqual(content + 1);
   await context.close();
+});
+
+test('Ohne Häkchen „Personen gleich mit erkennen“ wird erst später bewertet, die Wahl bleibt gespeichert', async ({ page }) => {
+  test.setTimeout(180000);
+  await enableGallery(page);
+  const album = await createAlbum(page, 'Ohne Erkennung', '2026-03-03');
+  await expect(page.locator('[data-detect]')).toBeChecked();
+  await page.uncheck('[data-detect]');
+  await upload(page, [makeImage(tmpFile('n1.jpg'), 800, 600, 500), makeImage(tmpFile('n2.jpg'), 800, 600, 501)]);
+  expect(sql(`SELECT COUNT(*) FROM mod_galerie_picture WHERE album = ${album} AND faces = -1`)).toBe('2');
+  // No automatic start any more: the button does it
+  await expect(page.locator('[data-rate-status]')).toHaveText('2 Bilder noch ohne Bewertung.');
+  await expect(page.locator('[data-detect]')).not.toBeChecked();
+  await page.locator('[data-rate-start]').click();
+  await expect.poll(() => sql(`SELECT COUNT(*) FROM mod_galerie_picture WHERE album = ${album} AND faces = -1`), { timeout: 120000 }).toBe('0');
 });

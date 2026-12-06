@@ -19,23 +19,34 @@
         });
     }
 
-    /** WebP blob below maxBytes, or null where the browser cannot do it. */
+    /**
+     * WebP blob below maxBytes, or null where the browser cannot do it.
+     *
+     * Encoding a 3-megapixel canvas costs a phone half a second, so the
+     * size is estimated first: a small probe at the quality floor tells
+     * how many bytes a pixel costs, which gives the edge length that fits.
+     * Then usually two or three encodes at that size settle the quality.
+     */
     function shrink(file, maxBytes, maxPixels) {
         if (typeof createImageBitmap !== 'function') {
             return Promise.resolve(null);
         }
         return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bitmap) {
-            var scale = Math.min(1, Math.sqrt(maxPixels / (bitmap.width * bitmap.height)));
+            var pixels = bitmap.width * bitmap.height;
+            var scale = Math.min(1, Math.sqrt(maxPixels / pixels));
             var canvas = document.createElement('canvas');
 
-            function attempt() {
-                canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-                canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-                var context = canvas.getContext('2d');
+            function draw(target, factor) {
+                target.width = Math.max(1, Math.round(bitmap.width * factor));
+                target.height = Math.max(1, Math.round(bitmap.height * factor));
+                var context = target.getContext('2d');
                 context.fillStyle = '#fff';
-                context.fillRect(0, 0, canvas.width, canvas.height);
-                context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                context.fillRect(0, 0, target.width, target.height);
+                context.drawImage(bitmap, 0, 0, target.width, target.height);
+            }
 
+            function attempt() {
+                draw(canvas, scale);
                 return toBlob(canvas, QUALITY_MAX).then(function (blob) {
                     if (!blob || blob.type !== 'image/webp') {
                         return null; // no WebP encoder (older Safari): the server shrinks
@@ -45,11 +56,10 @@
                     }
                     return toBlob(canvas, QUALITY_FLOOR).then(function (floor) {
                         if (floor.size > maxBytes) {
-                            // Size grows with the pixel count: jump close to the fitting size
-                            scale *= Math.min(0.85, Math.max(0.3, Math.sqrt(maxBytes / floor.size) * 0.97));
+                            scale *= Math.min(0.9, Math.max(0.3, Math.sqrt(maxBytes / floor.size) * 0.97));
                             return attempt();
                         }
-                        return search(QUALITY_FLOOR, QUALITY_MAX, floor, 5);
+                        return search(QUALITY_FLOOR, QUALITY_MAX, floor, 3);
                     });
                 });
             }
@@ -66,13 +76,69 @@
                 });
             }
 
-            return attempt().then(function (result) {
+            // Probe: about a sixth of the target size, at the quality floor
+            var probe = document.createElement('canvas');
+            draw(probe, scale * 0.4);
+            return toBlob(probe, QUALITY_FLOOR).then(function (sample) {
+                if (sample && sample.type === 'image/webp') {
+                    var perPixel = sample.size / (probe.width * probe.height);
+                    scale = Math.min(scale, Math.sqrt(maxBytes * 0.9 / (perPixel * pixels)));
+                }
+                return attempt();
+            }).then(function (result) {
                 if (bitmap.close) {
                     bitmap.close();
                 }
                 return result;
             });
         });
+    }
+
+    /** Faces on a picture (blob), or -1 if the detector is not available. */
+    function facesInBlob(box, blob) {
+        return loadDetector(box).then(function () {
+            return createImageBitmap(blob);
+        }).then(function (bitmap) {
+            var canvas = document.createElement('canvas');
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            canvas.getContext('2d').drawImage(bitmap, 0, 0);
+            if (bitmap.close) {
+                bitmap.close();
+            }
+            return window.faceapi.detectAllFaces(canvas, new window.faceapi.SsdMobilenetv1Options({ minConfidence: 0.4, maxResults: 100 }));
+        }).then(function (faces) {
+            return faces.length;
+        }, function () {
+            return -1; // counted later with "Jetzt bewerten"
+        });
+    }
+
+    /** The checkbox "count faces while uploading"; remembered on this device. */
+    function detectChoice(box) {
+        var checkbox = box.querySelector('[data-detect]');
+        if (!checkbox) {
+            return function () {
+                return false;
+            };
+        }
+        try {
+            if (localStorage.getItem('pms-galerie-detect') === '0') {
+                checkbox.checked = false;
+            }
+        } catch (e) {
+            // No storage (private mode): the default stays
+        }
+        checkbox.addEventListener('change', function () {
+            try {
+                localStorage.setItem('pms-galerie-detect', checkbox.checked ? '1' : '0');
+            } catch (e) {
+                // ignore
+            }
+        });
+        return function () {
+            return checkbox.checked;
+        };
     }
 
     /**
@@ -95,16 +161,30 @@
 
         function upload(file, li) {
             li.textContent = file.name + ': wird verkleinert';
-            return shrink(file, options.maxBytes, options.maxPixels).catch(function () {
+            // 92 %: the server encodes once more and needs a little room,
+            // otherwise it has to search the quality again
+            return shrink(file, Math.floor(options.maxBytes * 0.92), options.maxPixels).catch(function () {
                 return null;
             }).then(function (blob) {
                 if (!blob && /heic|heif/i.test(file.type + file.name)) {
                     throw new Error('HEIC-Bilder kann der Browser nicht lesen. Bitte als JPEG teilen.');
                 }
+                if (!blob || !options.detect()) {
+                    return [blob, -1];
+                }
+                li.textContent = file.name + ': Personen werden erkannt';
+                return facesInBlob(options.box, blob).then(function (faces) {
+                    return [blob, faces];
+                });
+            }).then(function (prepared) {
+                var blob = prepared[0];
                 var data = new FormData();
                 data.append('pms_token', options.token);
                 data.append('album', String(albumId));
                 data.append('bild', blob || file, blob ? file.name.replace(/\.[^.]+$/, '') + '.webp' : file.name);
+                if (prepared[1] >= 0) {
+                    data.append('faces', String(prepared[1]));
+                }
                 li.textContent = file.name + ': wird hochgeladen';
                 return fetch(options.url, { method: 'POST', body: data, credentials: 'same-origin' });
             }).then(function (response) {
@@ -159,6 +239,8 @@
 
     function settings(box) {
         return {
+            box: box,
+            detect: detectChoice(box),
             url: box.getAttribute('data-url'),
             token: box.getAttribute('data-token'),
             maxBytes: parseInt(box.getAttribute('data-max-bytes'), 10),

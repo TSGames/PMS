@@ -155,6 +155,20 @@ final class ImageShrink
         if (strlen($data) <= $maxBytes) {
             return [$high, $data];
         }
+        $topSize = strlen($data);
+
+        // A picture the browser already shrank barely gets smaller when
+        // encoded again (q55 to q77 differ by a few percent), but a little
+        // below the top usually fits: one more encode instead of a search
+        $second = $high - 7;
+        if ($second > $low) {
+            $data = self::encodeAt($image, $second);
+            if (strlen($data) <= $maxBytes) {
+                return [$second, $data];
+            }
+            $high = $second;
+            $topSize = strlen($data);
+        }
 
         // Too large even at the floor: no point searching in between
         $data = self::encodeAt($image, $low);
@@ -163,17 +177,23 @@ final class ImageShrink
             return null;
         }
 
+        // Between the floor (fits) and the top (too large): the file size
+        // grows about exponentially with the quality, so interpolating on
+        // its logarithm lands close in one or two steps instead of five
         $best = [$low, $data];
-        $low++;
-        $high--;
-        while ($low <= $high) {
-            $quality = intdiv($low + $high, 2);
+        $lowSize = strlen($data);
+        $highSize = $topSize;
+        for ($step = 0; $step < 4 && $high - $low > 2; $step++) {
+            $ratio = (log($maxBytes) - log(max(1, $lowSize))) / max(1e-9, log($highSize) - log(max(1, $lowSize)));
+            $quality = max($low + 1, min($high - 1, (int)floor($low + ($high - $low) * $ratio)));
             $data = self::encodeAt($image, $quality);
             if (strlen($data) <= $maxBytes) {
                 $best = [$quality, $data];
-                $low = $quality + 1;
+                $low = $quality;
+                $lowSize = strlen($data);
             } else {
-                $high = $quality - 1;
+                $high = $quality;
+                $highSize = strlen($data);
             }
         }
 

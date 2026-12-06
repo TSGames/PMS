@@ -191,7 +191,10 @@ nicht.
 
 **Hochladen:** Im Album Bilder wählen oder hineinziehen. Der Browser
 verkleinert jedes Bild selbst und schickt es einzeln; der Server codiert es
-noch einmal mit denselben Grenzen. HEIC-Bilder kann der Browser nicht
+noch einmal mit denselben Grenzen. Mit „Personen gleich mit erkennen“
+(Standard an, das Gerät merkt sich die Wahl) zählt der Browser vor dem
+Hochladen auch die Gesichter, das Bild ist danach sofort bewertet; ohne
+Häkchen bewertet „Jetzt bewerten“ später. HEIC-Bilder kann der Browser nicht
 lesen, sie werden mit einem Hinweis abgelehnt.
 
 **Herunterladen:** Im Album lädt „Album als ZIP (JPG)“ alle Bilder,

@@ -216,7 +216,10 @@ final class Albums
      *
      * @return int|string Id of the new picture, or a message for the user
      */
-    public static function addPicture(int $album, string $sourceFile, string $caption = '', string $legacyKey = ''): int|string
+    /**
+     * @param int $faces Faces counted in the browser before the upload, -1 if not
+     */
+    public static function addPicture(int $album, string $sourceFile, string $caption = '', string $legacyKey = '', int $faces = -1): int|string
     {
         if (self::find($album) === null) {
             return 'Das Album gibt es nicht.';
@@ -263,9 +266,9 @@ final class Albums
             'sort' => (int)($last->sort ?? 0) + 10,
             'created' => time(),
             'legacy_key' => $legacyKey,
-            // Faces are counted later in the browser (Front: analyse)
-            'faces' => -1,
-            'score' => Quality::score($quality['sharpness'], $quality['brightness'], $quality['clipped'], -1),
+            // Counted in the browser: before the upload, or later (Api::rate)
+            'faces' => max(-1, min(500, $faces)),
+            'score' => Quality::score($quality['sharpness'], $quality['brightness'], $quality['clipped'], max(-1, min(500, $faces))),
         ] + $quality);
         if ($id <= 0) {
             @unlink(self::path($picture));

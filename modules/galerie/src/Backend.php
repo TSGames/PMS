@@ -207,10 +207,12 @@ final class Backend extends Controller
             . '<div class="galerie-upload" data-galerie-upload'
             . ' data-url="' . Html::e(Registry::adminEndpointUrl('galerie', 'upload')) . '"'
             . ' data-album="' . $id . '" data-token="' . Html::e(Csrf::token()) . '"'
-            . ' data-max-bytes="' . Albums::maxBytes() . '" data-max-pixels="' . Albums::MAX_PIXELS . '">'
+            . ' data-max-bytes="' . Albums::maxBytes() . '" data-max-pixels="' . Albums::MAX_PIXELS . '"'
+            . self::detectorAttributes() . '>'
             . '<label class="galerie-drop"><input type="file" accept="image/*" multiple data-no-buffer>'
             . '<span>Bilder wählen oder hierher ziehen</span>'
             . '<small>Jedes Bild wird auf höchstens ' . Albums::maxKilobytes() . ' KB und 3 Megapixel verkleinert.</small></label>'
+            . self::detectCheckbox()
             . '<ol class="galerie-progress" aria-live="polite"></ol>'
             . '</div></div></div>';
 
@@ -718,6 +720,26 @@ final class Backend extends Controller
         return $ids;
     }
 
+    /** Where the browser finds the face detector (galerie-admin.js: loadDetector). */
+    public static function detectorAttributes(): string
+    {
+        $manifest = Registry::find('galerie');
+        if ($manifest === null) {
+            return '';
+        }
+        $asset = static fn(string $file): string => htmlspecialchars_decode(Registry::assetUrl($manifest, $file));
+        return ' data-script="' . Html::e($asset('face-api.js')) . '"'
+            . ' data-model="' . Html::e($asset('faces-model.json')) . '"'
+            . ' data-weights="' . Html::e($asset('faces-model.bin')) . '"';
+    }
+
+    /** "Count faces while uploading"; the browser remembers the choice. */
+    public static function detectCheckbox(): string
+    {
+        return '<label class="galerie-detect"><input type="checkbox" data-detect checked> Personen gleich mit erkennen'
+            . ' <small>(für die Highlights; lädt beim ersten Mal ca. 7 MB, die Fotos verlassen dabei nicht die Website)</small></label>';
+    }
+
     /** Score, faces and hints of a picture, as small chips. */
     private static function rating(object $picture, bool $chosen): string
     {
@@ -745,21 +767,14 @@ final class Backend extends Controller
      */
     private function ratingBox(int $album = 0): string
     {
-        $manifest = Registry::find('galerie');
-        if ($manifest === null) {
-            return '';
-        }
         $open = Albums::unratedCount($album);
-        $asset = static fn(string $file): string => htmlspecialchars_decode(Registry::assetUrl($manifest, $file));
 
         return '<div class="galerie-rate" data-galerie-rate'
             . ' data-list="' . Html::e(Registry::adminEndpointUrl('galerie', 'offen') . ($album > 0 ? '?album=' . $album : '')) . '"'
             . ' data-rate="' . Html::e(Registry::adminEndpointUrl('galerie', 'bewertung')) . '"'
             . ' data-token="' . Html::e(Csrf::token()) . '"'
-            . ' data-script="' . Html::e($asset('face-api.js')) . '"'
-            . ' data-model="' . Html::e($asset('faces-model.json')) . '"'
-            . ' data-weights="' . Html::e($asset('faces-model.bin')) . '"'
-            . ' data-open="' . $open . '"' . ($album > 0 && $open > 0 ? ' data-autostart' : '') . '>'
+            . self::detectorAttributes()
+            . ' data-open="' . $open . '">'
             . '<span data-rate-status>' . ($open === 0 ? 'Alle Bilder sind bewertet.' : $open . ' Bilder noch ohne Bewertung.') . '</span> '
             . ($open > 0 ? '<button type="button" class="btn btn-secondary btn-sm" data-rate-start>Jetzt bewerten</button>' : '')
             . '<small class="field-hint">Gesichter werden in diesem Browser gezählt; kein Bild verlässt dabei die Website. Das Modell (ca. 7 MB) lädt beim ersten Mal.</small>'
