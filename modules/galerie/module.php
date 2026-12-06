@@ -6,7 +6,7 @@
 return [
     'id' => 'galerie',
     'name' => 'Galerie',
-    'version' => '1.6.1',
+    'version' => '1.6.2',
     'description' => 'Fotoalben, öffentlich oder nur mit Zugangscode (auch als QR-Link); Bilder werden beim Hochladen verkleinert (Standard höchstens 75 KB, einstellbar). Lightbox mit Wischgesten.',
     'icon' => 'image',
     'controller' => \Pms\Modules\Galerie\Backend::class,
@@ -32,6 +32,12 @@ return [
         'offen' => [\Pms\Modules\Galerie\Api::class, 'unrated'],
         'bewertung' => [\Pms\Modules\Galerie\Api::class, 'rate'],
         'zip' => [\Pms\Modules\Galerie\Api::class, 'zip'],
+    ],
+    // Core features this version needs (Installer refuses it on an older core)
+    'requires' => [
+        'Pms\\Module\\Registry::filesDirectory',
+        'Pms\\Module\\Registry::adminEndpointUrl',
+        'Pms\\Support\\ImageShrink::encode',
     ],
     // Target on the page for pictures shared from a phone
     'share' => [\Pms\Modules\Galerie\Share::class, 'render'],

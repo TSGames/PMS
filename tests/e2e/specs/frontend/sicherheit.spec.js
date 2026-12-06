@@ -76,7 +76,9 @@ test('Eine Abstimmung mit Token wird gezählt', async ({ page }) => {
   await page.click('input[name="poll_vote"]');
 
   // Nach der Stimme zeigt die Umfrage das Ergebnis statt der Auswahl
-  await expect(page.locator('[class^="poll_bar"]').first()).toBeVisible();
+  // (a bar of an answer without votes is 0 % wide, so check presence, not visibility)
+  await expect(page.locator('input[name="answer"]')).toHaveCount(0);
+  expect(await page.locator('[class^="poll_bar"]').count()).toBeGreaterThan(0);
   await expectNoPhpError(page);
 });
 

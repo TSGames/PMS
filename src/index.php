@@ -1626,8 +1626,12 @@ if(/*$_SERVER['QUERY_STRING']=="" && */!$action && !$cat && !$subcat && !$item &
     
     $mincomments=$config_values->mincomments;
     unset($add);
-    if(!$login || from_db("user",$login,"typ")<2) $add=" AND available = '1' AND (visible = '1' or special != '0')";
-    $link=$pms_db_connection->query(make_sql("item","","id",$pms_db_prefix."item.*, COUNT(".$pms_db_prefix."comments.id) AS comments_num","id HAVING comments_num >='".$mincomments."' AND special != '4' AND comments = '1'".$add,"id","LEFT JOIN ".$pms_db_prefix."comments ON (".$pms_db_prefix."comments.item = ".$pms_db_prefix."item.id)"));
+    if(!$login || from_db("user",$login,"typ")<2) $add=" AND i.available = '1' AND (i.visible = '1' OR i.special != '0')";
+    // Columns qualified: "id" alone is ambiguous with the join (SQLite refuses it, MySQL did not)
+    $link=$pms_db_connection->query("SELECT i.id FROM ".$pms_db_prefix."item AS i"
+        ." LEFT JOIN ".$pms_db_prefix."comments AS c ON (c.item = i.id)"
+        ." WHERE i.special != '4' AND i.comments = '1'".$add
+        ." GROUP BY i.id HAVING COUNT(c.id) >= ".(int)$mincomments." ORDER BY i.id");
     $discuss_array=array();
     for($i=0;$link && $a=$pms_db_connection->fetchObject($link);$i++) $discuss_array[$i]=$a->id;
     if(count($discuss_array)>0)

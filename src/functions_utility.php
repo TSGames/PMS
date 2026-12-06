@@ -699,7 +699,7 @@ function header_def()
 			global $pms_db_connection;
 			if(!$force)
 				{
-				if(!$config_values->rate || (!from_db("item",$item,"rate") && $what=="item") || ($what=="subcat" && count_db_exp("item","subcat = '$item' AND rate = '1'")<0))
+				if(!$config_values->rate || (!from_db("item",$item,"rate") && $what=="item") || ($what=="subcat" && count_db_exp("item","WHERE subcat = '".(int)$item."' AND rate = '1'")<0))
 					{
 					return "";
 				}

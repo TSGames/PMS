@@ -32,6 +32,10 @@ namespace Pms\Module;
  *         // target): returns HTML or null; its script receives the files
  *         // through the event "pms-shared-files" (see js/admin-share.js)
  *         'share' => [Share::class, 'render'],
+ *         // What the module needs from the PMS core ("Class::method" or
+ *         // "Class"): the installer refuses a version the running core
+ *         // cannot serve, instead of letting its pages break
+ *         'requires' => ['Pms\\Support\\ImageShrink::encode'],
  *     ];
  *
  * Classes of a module live under src/ in the namespace
@@ -131,6 +135,33 @@ final class Manifest
             }
         }
         return $result;
+    }
+
+    /**
+     * Core features listed under "requires" in a module.php that this PMS
+     * does not have.
+     *
+     * @return list<string>
+     */
+    public static function missingCore(string $directory): array
+    {
+        $file = $directory . '/module.php';
+        if (!is_file($file)) {
+            return [];
+        }
+        $data = (static fn(string $path): mixed => require $path)($file);
+        $missing = [];
+        foreach ((array)(is_array($data) ? ($data['requires'] ?? []) : []) as $feature) {
+            if (!is_string($feature)) {
+                continue;
+            }
+            [$class, $method] = array_pad(explode('::', $feature, 2), 2, '');
+            $present = $method === '' ? class_exists($class) : method_exists($class, $method);
+            if (!$present) {
+                $missing[] = $feature;
+            }
+        }
+        return $missing;
     }
 
     /** Namespace of a module's classes, with trailing separator. */

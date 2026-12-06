@@ -155,6 +155,37 @@ final class ModulesTest extends TestCase
         self::assertSame(['upload'], array_keys($manifest->adminEndpoints));
     }
 
+    public function testAVersionNeedingANewerCoreIsRefusedAndTheOldOneStays(): void
+    {
+        Installer::install('mitglieder');
+        $installed = (string)file_get_contents($this->target . '/mitglieder/module.php');
+
+        // A source whose module needs a core feature this PMS lacks
+        $newer = $this->target . '-source';
+        exec('cp -r ' . escapeshellarg($this->source) . ' ' . escapeshellarg($newer));
+        $manifest = $newer . '/mitglieder/module.php';
+        file_put_contents($manifest, str_replace(
+            "return [",
+            "return [\n    'requires' => ['Pms\\\\Support\\\\Auth::isLoggedIn', 'Pms\\\\Support\\\\Auth::doesNotExist'],",
+            (string)file_get_contents($manifest)
+        ));
+        file_put_contents($newer . '/index.json', (string)json_encode(pms_modules_index($newer)));
+        putenv('PMS_MODULES_SOURCE=' . $newer);
+
+        try {
+            Installer::install('mitglieder');
+            self::fail('The installer accepted a module the core cannot serve.');
+        } catch (\RuntimeException $error) {
+            self::assertStringContainsString('Docker-Image', $error->getMessage());
+            self::assertStringContainsString('Auth::doesNotExist', $error->getMessage());
+            self::assertStringNotContainsString('isLoggedIn', $error->getMessage());
+        } finally {
+            exec('rm -rf ' . escapeshellarg($newer));
+        }
+
+        self::assertSame($installed, file_get_contents($this->target . '/mitglieder/module.php'));
+    }
+
     public function testSeriesDates(): void
     {
         $series = \Pms\Modules\Termine\Series::class;

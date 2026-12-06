@@ -34,7 +34,7 @@ final class Access
     public static function canSeeInternal(): bool
     {
         // Administrators and moderators who may maintain the gallery
-        if (Auth::mayUseModule('galerie')) {
+        if (self::mayMaintain()) {
             return true;
         }
         $secret = Albums::setting('secret');
@@ -42,6 +42,17 @@ final class Access
 
         return self::code() !== '' && $secret !== '' && is_string($cookie)
             && hash_equals(self::token($secret), $cookie);
+    }
+
+    /**
+     * May the logged-in user maintain the gallery? Module rights for
+     * moderators came with a later PMS core; on an older one (Docker image
+     * not updated yet) only administrators count - calling the missing
+     * method broke every page with internal albums.
+     */
+    public static function mayMaintain(): bool
+    {
+        return method_exists(Auth::class, 'mayUseModule') ? Auth::mayUseModule('galerie') : Auth::isLoggedIn();
     }
 
     /** Sets a new code; every cookie handed out so far stops working. */

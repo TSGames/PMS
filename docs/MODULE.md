@@ -276,6 +276,13 @@ modules/<kennung>/
   (außerhalb des Webroots), nicht nach `images/`.
 - Hochgeladene Bilder laufen durch `Pms\Support\ImageShrink`: neu codiert,
   unter einer Byte- und Pixelgrenze.
+- Module kommen aus git, der Kern mit dem Docker-Image: beides kann
+  verschieden alt sein. Was ein Modul aus dem Kern braucht, steht unter
+  `requires` (`'Pms\\Support\\Auth::mayUseModule'` oder nur ein
+  Klassenname). Fehlt davon etwas, verweigert der Installer das Update mit
+  dem Hinweis, zuerst das Docker-Image zu aktualisieren; die bisherige
+  Fassung bleibt. Neue Kernfunktionen also dort eintragen, und wo es geht
+  im Modul mit `method_exists()` auf den alten Weg zurückfallen.
 - Nach jeder Änderung: `version` in `module.php` erhöhen,
   `php build/modules-index.php` ausführen und `modules/index.json`
   mitcommitten. Der Installer vergleicht jede Datei mit der Prüfsumme aus

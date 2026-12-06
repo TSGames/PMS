@@ -117,6 +117,13 @@ final class Installer
                 }
             }
 
+            // Never put a version in place that the running core cannot serve
+            $missing = Manifest::missingCore($staging);
+            if ($missing !== []) {
+                throw new \RuntimeException('Diese Fassung braucht ein neueres PMS. Bitte zuerst das Docker-Image aktualisieren'
+                    . ' und dann das Modul erneut aktualisieren. (Es fehlt: ' . implode(', ', $missing) . ')');
+            }
+
             $target = $base . '/' . $id;
             $previous = $base . '/.alt-' . $id . '-' . bin2hex(random_bytes(4));
             if (is_dir($target) && !@rename($target, $previous)) {
