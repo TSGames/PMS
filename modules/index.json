@@ -3,10 +3,10 @@
         {
             "id": "galerie",
             "name": "Galerie",
-            "version": "1.5.2",
+            "version": "1.5.3",
             "description": "Fotoalben, öffentlich oder nur mit Zugangscode (auch als QR-Link); Bilder werden beim Hochladen verkleinert (Standard höchstens 75 KB, einstellbar). Lightbox mit Wischgesten.",
             "files": {
-                "module.php": "fbcdc1352610d0a0cebf00f9043966d1d269208d8cd0918195e1504fb4217002",
+                "module.php": "fb8ebf4b1c8dc3c29645fce02e63423656332b5b60d14d7a29cda606d1e40765",
                 "public/face-api.js": "2cecd93a64dc4382c50077bc35cb304f55aca215a26860beeb9b6defe6da01c7",
                 "public/faces-model.bin": "2835640602d53718aa6ae9a42896327eaa21beefed056c218d32ca7d79e1e2f8",
                 "public/faces-model.json": "888f744dffbc84f5f060d1f8427d9742341943a2dfaaf9205d10029b7e7a2955",
@@ -19,7 +19,7 @@
                 "public/qrcode.js": "78de0f56a49caff7875c96a18edebbc9fe4ea89c7eff4ef220dd889845936cc9",
                 "schema.sql": "df817219f4f9fd1514c32e1340a12856d752ba0d9685cac735801c42d48fc2c3",
                 "src/Access.php": "36c639d0fd42d7d07f180ab6290c4a78fb4c873aa8cc08dddcacf044b920d9aa",
-                "src/Albums.php": "81e0d79b0af18af4d29268f4a36b02106013607a70d98eabcb31a84551802f89",
+                "src/Albums.php": "d630e2cedd5558736cca50d7f28584d4dba027a965f55a7fa054b158379f6b37",
                 "src/Api.php": "3628bedf3faecc7fef839f56fdfab47784c8febeecbe949fb8cd3788a1b9e769",
                 "src/Backend.php": "ab81f11b4222597bced214c528c42af3d235db8f9646324a1001843d5c3c3e6f",
                 "src/Front.php": "f755c31e0226fad4789377de0b9bad98df36f0e4ac4a35e22e1a9bbf1ca4c796",

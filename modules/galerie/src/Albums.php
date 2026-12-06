@@ -270,7 +270,11 @@ final class Albums
         if ($id <= 0) {
             @unlink(self::path($picture));
             @unlink(self::path($picture, true));
-            return 'Das Bild konnte nicht gespeichert werden.';
+            // The reason belongs in the message: only logged-in users see it,
+            // and without it nobody can tell a full disk from a locked database
+            $reason = Db::lastError();
+            error_log('PMS galerie: picture not stored in album ' . $album . ': ' . $reason);
+            return 'Das Bild konnte nicht gespeichert werden' . ($reason !== '' ? ' (Datenbank: ' . $reason . ')' : '') . '. Bitte erneut hochladen.';
         }
         return $id;
     }
