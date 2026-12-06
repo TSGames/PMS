@@ -45,7 +45,8 @@ Auth::enforceBackendAccess();
 $modul_name = [];
 $modul_content = '';
 
-if (Auth::isLoggedIn()) {
+// Administrators and moderators with module rights (Auth::isModuleUser())
+if (Auth::hasBackendAccess()) {
     Editor::syncSession();
 
     // Besucherzähler: counter.php ordnet den Aufruf über $action_list einer
@@ -56,9 +57,12 @@ if (Auth::isLoggedIn()) {
     $action_name = Navigation::actionLabels();
     include 'counter.php';
 
-    // Module melden sich an und liefern ihre Ausgabe
-    $modul = Routes::currentModule();
-    require 'backend/modules.php';
+    // Module melden sich an und liefern ihre Ausgabe; die alten
+    // Zusatzmodule (Bilder-Upload, Newsletter) nur für Administratoren
+    if (Auth::isLoggedIn()) {
+        $modul = Routes::currentModule();
+        require 'backend/modules.php';
+    }
 } else {
     // Angefangenen Vorgang merken, damit er nach der Anmeldung weitergeht
     if (!\Pms\Support\Request::submitted('login')) {

@@ -48,10 +48,17 @@ final class Auth
         }
 
         if ($viaForm) {
-            $result = do_login(Request::string('login_name'), Request::text('login_password'), self::BACKEND_MINIMUM);
+            $result = do_login(Request::string('login_name'), Request::text('login_password'), self::TYPE_MODERATOR);
         } else {
             $name = from_db('user', (int)$_COOKIE['login_id'], 'name');
-            $result = do_login($name, $_COOKIE['login_pw'], self::BACKEND_MINIMUM, 0);
+            $result = do_login($name, $_COOKIE['login_pw'], self::TYPE_MODERATOR, 0);
+        }
+
+        // Moderators only get in with rights for at least one module
+        if (is_array($result) && (int)$result[2] < self::BACKEND_MINIMUM && \Pms\Module\Access::modulesOf((int)$result[3]) === []) {
+            delete_sessions();
+            self::$user = null;
+            $result = 4;
         }
 
         if (!is_array($result)) {
@@ -102,10 +109,46 @@ final class Auth
         return (int)($_SESSION['pmsglobal'] ?? 0) === 1 && self::userType() >= self::BACKEND_MINIMUM;
     }
 
+    /**
+     * A moderator who may maintain some modules (Module\Access). Gets into
+     * the backend, but only into those modules - isLoggedIn() stays false,
+     * so every other area and every core endpoint remains closed.
+     */
+    public static function isModuleUser(): bool
+    {
+        return (int)($_SESSION['pmsglobal'] ?? 0) === 1 && self::userType() === self::TYPE_MODERATOR && self::moduleIds() !== [];
+    }
+
+    /** May the user enter the backend at all (an administrator or a module user)? */
+    public static function hasBackendAccess(): bool
+    {
+        return self::isLoggedIn() || self::isModuleUser();
+    }
+
+    /** May the user maintain this module? Administrators may maintain all. */
+    public static function mayUseModule(string $module): bool
+    {
+        if (self::isLoggedIn()) {
+            return true;
+        }
+        return (int)($_SESSION['pmsglobal'] ?? 0) === 1 && self::userType() === self::TYPE_MODERATOR
+            && in_array($module, self::moduleIds(), true);
+    }
+
+    /** @var array<int, list<string>> */
+    private static array $modules = [];
+
+    /** @return list<string> the modules of the logged-in moderator */
+    public static function moduleIds(): array
+    {
+        $id = self::userId();
+        return self::$modules[$id] ??= \Pms\Module\Access::modulesOf($id);
+    }
+
     /** Beendet die Sitzung, wenn die Rechte nicht (mehr) ausreichen. */
     public static function enforceBackendAccess(): void
     {
-        if (self::userId() > 0 && self::userType() < self::BACKEND_MINIMUM) {
+        if (self::userId() > 0 && self::userType() < self::BACKEND_MINIMUM && !self::isModuleUser()) {
             delete_sessions();
             self::$user = null;
         }
@@ -159,6 +202,7 @@ final class Auth
     public static function forget(): void
     {
         self::$user = null;
+        self::$modules = [];
     }
 
     private static function loginErrorMessage(int $code): string

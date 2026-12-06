@@ -33,7 +33,8 @@ final class Access
 
     public static function canSeeInternal(): bool
     {
-        if (Auth::isLoggedIn()) {
+        // Administrators and moderators who may maintain the gallery
+        if (Auth::mayUseModule('galerie')) {
             return true;
         }
         $secret = Albums::setting('secret');

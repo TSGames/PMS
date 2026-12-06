@@ -37,6 +37,12 @@ abstract class Controller
      */
     public function permissionError(): ?string
     {
+        // A module's area: administrators, and moderators with rights for it
+        $module = \Pms\Backend\Http\Routes::moduleOf($this->action());
+        if ($module !== '') {
+            return Auth::mayUseModule($module) ? null
+                : '<div class="notice notice-error">Ihre Berechtigungen sind zu niedrig, um diesen Bereich anzuzeigen!</div>';
+        }
         if (Auth::atLeast($this->requiredLevel())) {
             return null;
         }

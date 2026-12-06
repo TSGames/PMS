@@ -165,7 +165,7 @@ final class Kernel
     {
         // Ends the script itself, like the other endpoints: Slim would
         // otherwise send its own status line (200) over the endpoint's
-        if (!Auth::isLoggedIn()) {
+        if (!Auth::hasBackendAccess()) {
             self::refuse('Authentifizierung erforderlich', 401);
         }
         if ($method === 'POST' && !\Pms\Support\Csrf::check()) {
@@ -210,7 +210,7 @@ final class Kernel
     ): ResponseInterface {
         Request::bind($request, $action);
 
-        if (!Auth::isLoggedIn()) {
+        if (!Auth::hasBackendAccess()) {
             // Ohne gültige Sitzung wird nichts verarbeitet
             if ($request->getMethod() === 'POST' && !Request::submitted('login')) {
                 \Pms\Support\Flash::error(
@@ -221,6 +221,17 @@ final class Kernel
             // Die Anmeldemaske ist eine gewöhnliche Seite, kein Fehler
             $response->getBody()->write(self::renderLogin());
             return $response;
+        }
+
+        // A moderator with module rights only reaches those modules and the
+        // page for pictures shared from the phone; anything else leads to
+        // the first of the modules
+        if (!Auth::isLoggedIn()) {
+            $own = Routes::moduleOf($action);
+            if (!($own !== '' && Auth::mayUseModule($own)) && $action !== 'share_landing') {
+                $first = Auth::moduleIds()[0] ?? '';
+                return $response->withStatus(303)->withHeader('Location', Routes::path(Routes::MODULE_ACTION_PREFIX . $first));
+            }
         }
 
         $module = Routes::moduleOf($action) !== '' ? '' : Routes::currentModule();

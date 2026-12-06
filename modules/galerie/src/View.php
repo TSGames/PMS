@@ -209,7 +209,7 @@ final class View
         $here = self::currentPath();
         $action = self::e(Registry::endpointUrl('galerie', 'zugang'));
 
-        if ($internal && !\Pms\Support\Auth::isLoggedIn()) {
+        if ($internal && !\Pms\Support\Auth::mayUseModule('galerie')) {
             return '<form class="galerie-access" method="post" action="' . $action . '">'
                 . '<input type="hidden" name="ziel" value="' . self::e($here) . '">'
                 . '<button type="submit" name="abmelden" value="1" class="galerie-link">Zugang zu internen Alben auf diesem Gerät beenden</button>'

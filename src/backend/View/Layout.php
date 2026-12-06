@@ -58,7 +58,7 @@ final class Layout
         $editor = self::editorRequested() ? get_editor() : '';
         // Token und Adressen für Anfragen, die die Skripte selbst absetzen
         // (Zuschneiden, Tabellenimport)
-        $token = Auth::isLoggedIn()
+        $token = Auth::hasBackendAccess()
             ? '<script>window.PMS_TOKEN=' . json_encode(\Pms\Support\Csrf::token()) . ';'
             . 'window.PMS_CROP_URL=' . json_encode(\Pms\Backend\Http\Routes::path('crop_image_ajax')) . ';</script>'
             : '';

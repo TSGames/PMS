@@ -21,6 +21,22 @@ Super-Administratoren offen.
 Der Server braucht dafür eine ausgehende HTTPS-Verbindung zu
 `raw.githubusercontent.com`.
 
+## Modulrechte für Moderatoren
+
+Ein Moderator kann einzelne Module pflegen, ohne sonst etwas im Backend zu
+sehen: In der Benutzerverwaltung stehen unter „Module“ die eingeschalteten
+Module zum Ankreuzen („Darf „Termine“ pflegen“). Mit mindestens einem
+Häkchen kommt er ins Backend und landet direkt in seinem Modul; Inhalte,
+Benutzer, Einstellungen und die übrigen Module bleiben ihm verschlossen,
+Aufrufe dorthin führen zurück in sein Modul. Mit Galerie-Recht teilt er
+Fotos vom Handy in die Galerie (nicht in Inhalte) und sieht interne Alben.
+
+- Nur für Moderatoren: Administratoren sehen ohnehin alle Module, bei
+  anderen Benutzertypen werden keine Rechte gespeichert.
+- Nur eingeschaltete Module: Wird ein Modul ausgeschaltet, gilt das Recht
+  nicht mehr; ohne verbleibendes Recht lehnt die Anmeldung ab.
+- Ohne Modulrecht kommt ein Moderator wie bisher nicht ins Backend.
+
 ## Mitglieder
 
 Mitglieder mit Bild, Geburtsdatum, Beitrittsjahr, Stimme und Chor. Was sich

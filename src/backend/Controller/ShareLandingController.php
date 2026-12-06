@@ -4,6 +4,7 @@ namespace Pms\Backend\Controller;
 
 use Pms\Backend\View\Components;
 use Pms\Data\Db;
+use Pms\Support\Auth;
 use Pms\Support\Flash;
 use Pms\Support\Html;
 use Pms\Support\Request;
@@ -28,9 +29,33 @@ final class ShareLandingController extends Controller
         return 'share_landing';
     }
 
+    /**
+     * Administrators, and moderators with rights for a module that takes
+     * shared pictures (manifest "share"): they get the page without the
+     * target "into a content".
+     */
+    #[\Override]
+    public function permissionError(): ?string
+    {
+        if (Auth::isLoggedIn()) {
+            return null;
+        }
+        foreach (Auth::moduleIds() as $module) {
+            if ((\Pms\Module\Registry::find($module)->share ?? null) !== null) {
+                return null;
+            }
+        }
+        return '<div class="notice notice-error">Ihre Berechtigungen sind zu niedrig, um diesen Bereich anzuzeigen!</div>';
+    }
+
     #[\Override]
     public function handle(): string
     {
+        // Module users: only the pictures kept in the browser, for their modules
+        if (!Auth::isLoggedIn()) {
+            return $this->sharedInBrowser(Request::string('geteilt'));
+        }
+
         if (Request::submitted('goto_item') && $this->checkToken()) {
             $this->gotoItem();
         }
@@ -72,6 +97,10 @@ final class ShareLandingController extends Controller
             if ($section !== '') {
                 $html .= '<div class="card share-target" data-share-target>' . $section . '</div>';
             }
+        }
+
+        if (!Auth::isLoggedIn()) {
+            return $html . '<script src="' . Html::e(Html::asset('js/admin-share.js')) . '"></script>';
         }
 
         $html .= '<div class="card share-target" data-share-target><h3>In einen Inhalt einfügen</h3>'

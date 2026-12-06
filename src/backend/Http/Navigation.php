@@ -87,7 +87,7 @@ final class Navigation
         // The areas of the enabled modules, in a group of their own
         $modules = [];
         foreach (\Pms\Module\Registry::active() as $manifest) {
-            if ($manifest->controller !== '' && Auth::isLoggedIn()) {
+            if ($manifest->controller !== '' && Auth::mayUseModule((string)$manifest->id)) {
                 $modules[] = [
                     'action' => Routes::MODULE_ACTION_PREFIX . $manifest->id,
                     'label' => $manifest->name,
@@ -149,6 +149,10 @@ final class Navigation
     {
         if (self::requiresSuperAdmin($action)) {
             return Auth::isSuperAdmin();
+        }
+        // Module users see their modules (groups()) and the website link
+        if ($action === 'page') {
+            return Auth::hasBackendAccess();
         }
         return Auth::isLoggedIn();
     }

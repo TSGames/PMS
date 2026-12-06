@@ -125,6 +125,10 @@ final class UserController extends Controller
 
         if (is_array($result)) {
             if ($result[1]) {
+                $this->saveModuleRights($id > 0 ? $id : (int)Db::value(
+                    'SELECT id FROM ' . Db::table('user') . ' WHERE name = :name ORDER BY id DESC LIMIT 1',
+                    ['name' => Request::string('name')]
+                ), $type);
                 Auth::forget();
                 Flash::success($result[0]);
                 $this->redirect();
@@ -241,6 +245,7 @@ final class UserController extends Controller
         del_contentimg('user', $id, from_db('user', $id, 'image'));
 
         if (Db::delete('user', $id)) {
+            \Pms\Module\Access::forget($id);
             // Kommentare bleiben erhalten und tragen künftig nur noch den Namen
             Db::execute(
                 'UPDATE ' . Db::table('comments') . ' SET user = 0, name = :name WHERE user = :id',
@@ -274,6 +279,65 @@ final class UserController extends Controller
             'Soll der Benutzer "' . $user->name . '" gelöscht werden?',
             'Hinweis: Kommentare des Benutzers bleiben erhalten und werden seinem Namen zugeordnet.'
         );
+    }
+
+    /**
+     * Which enabled modules a moderator may maintain. Only moderators: they
+     * get into the backend with it and see nothing but these modules;
+     * administrators see every module anyway.
+     */
+    private function moduleRightsSection(?object $user): string
+    {
+        $modules = [];
+        foreach (\Pms\Module\Registry::active() as $id => $manifest) {
+            if ($manifest->controller !== '') {
+                $modules[(string)$id] = $manifest->name;
+            }
+        }
+        $granted = $user !== null ? \Pms\Module\Access::modulesOf((int)$user->id) : [];
+
+        $hint = '<p class="field-hint">Nur für <strong>Moderatoren</strong>: Mit einem Häkchen kommen sie ins Backend '
+            . 'und sehen dort nur die angehakten Module - keine Inhalte, Benutzer oder Einstellungen. '
+            . 'Administratoren sehen ohnehin alle Module; bei anderen Benutzertypen bleibt die Auswahl ohne Wirkung und wird nicht gespeichert.</p>';
+        if ($modules === []) {
+            return Form::section('Module', $hint . '<p class="field-hint">Es ist kein Modul eingeschaltet (System → Module).</p>');
+        }
+
+        $checks = '';
+        foreach ($modules as $id => $name) {
+            $checks .= Form::check(
+                '<input type="checkbox" name="module_access[]" value="' . Html::e($id) . '"' . (in_array($id, $granted, true) ? ' checked' : '') . '>',
+                'Darf „' . $name . '“ pflegen'
+            );
+        }
+        return Form::section('Module', $hint . $checks);
+    }
+
+    /** Stores the module rights of a moderator; any other type has none. */
+    private function saveModuleRights(int $id, int $type): void
+    {
+        if ($id <= 0) {
+            return;
+        }
+        if ($type !== Auth::TYPE_MODERATOR) {
+            \Pms\Module\Access::forget($id);
+            return;
+        }
+        $modules = array_values(array_filter((array)($_POST['module_access'] ?? []), 'is_string'));
+        \Pms\Module\Access::set($id, $modules);
+    }
+
+    /** "Termine, Galerie" next to the type of a moderator with module rights. */
+    private function moduleChip(object $user): string
+    {
+        if ((int)$user->typ !== Auth::TYPE_MODERATOR) {
+            return '';
+        }
+        $names = [];
+        foreach (\Pms\Module\Access::modulesOf((int)$user->id) as $id) {
+            $names[] = (string)(\Pms\Module\Registry::find($id)->name ?? $id);
+        }
+        return $names === [] ? '' : ' ' . Components::chip('Module: ' . implode(', ', $names));
     }
 
     private function find(int $id): ?object
@@ -389,7 +453,8 @@ final class UserController extends Controller
                 Form::section('Konto', $account)
                 . Form::section('Passwort', $password)
                 . Form::section('Profil', $profile)
-                . Form::section('Einstellungen', $options),
+                . Form::section('Einstellungen', $options)
+                . $this->moduleRightsSection($user),
                 Form::actions('user', 'Speichern', $this->url())
             )
             . Html::formClose();
@@ -432,7 +497,8 @@ final class UserController extends Controller
                 (string)(int)$user->id,
                 Html::e((string)$user->name),
                 '<a href="mailto:' . Html::e((string)$user->mail) . '">' . Html::e((string)$user->mail) . '</a>',
-                Components::chip($labels[(int)$user->typ] ?? '', (int)$user->typ >= 2 ? 'accent' : ''),
+                Components::chip($labels[(int)$user->typ] ?? '', (int)$user->typ >= 2 ? 'accent' : '')
+                . $this->moduleChip($user),
                 Html::date($user->login),
                 Html::date($user->register),
                 '<code>' . Html::e((string)$user->registerip) . '</code>',

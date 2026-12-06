@@ -232,3 +232,11 @@ CREATE TABLE modules (
   active INTEGER NOT NULL DEFAULT 0,
   version TEXT
 );
+
+-- Moderators who may maintain a module (Module\Access): they get into the
+-- backend and see only these modules.
+CREATE TABLE module_access (
+  user INTEGER NOT NULL,
+  module TEXT NOT NULL,
+  PRIMARY KEY (user, module)
+);

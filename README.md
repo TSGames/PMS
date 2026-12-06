@@ -107,6 +107,13 @@ an?
   Jahres, statt nur ein Fest zu zeigen; von Hand übersteuerbar. Die
   Gesichtserkennung läuft im Browser, kein Foto geht an Dritte.
 
+### Rechte nach Aufgabe
+
+Der Chorleiter pflegt nur die Termine, der Schriftführer nur die
+Mitglieder, der Fotograf nur die Galerie: Moderatoren lassen sich einzelne
+Module freigeben. Sie sehen im Backend nichts anderes - keine Inhalte,
+Benutzer oder Einstellungen.
+
 ## Starten
 
 ```bash
