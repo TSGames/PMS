@@ -81,6 +81,9 @@ final class Backend extends Controller
         if (Request::submitted('repair_rows')) {
             return $this->confirmRemoveRows();
         }
+        if (Request::submitted('rate_retry')) {
+            $this->retryRating();
+        }
         if (Request::submitted('highlights_save')) {
             $this->saveHighlights();
         }
@@ -853,6 +856,12 @@ final class Backend extends Controller
     private function ratingBox(int $album = 0): string
     {
         $open = Albums::unratedCount($album);
+        $failed = Albums::failedCount($album);
+        $retry = $failed === 0 ? '' : Html::formOpen($this->action())
+            . '<input type="hidden" name="rate_album" value="' . $album . '">'
+            . '<span>' . ($failed === 1 ? 'Bei 1 Bild' : 'Bei ' . $failed . ' Bildern') . ' schlug die Erkennung fehl.</span> '
+            . '<button type="submit" name="rate_retry" value="1" class="btn btn-secondary btn-sm">Erneut versuchen</button>'
+            . Html::formClose();
 
         return '<div class="galerie-rate" data-galerie-rate'
             . ' data-list="' . Html::e(Registry::adminEndpointUrl('galerie', 'offen') . ($album > 0 ? '?album=' . $album : '')) . '"'
@@ -862,8 +871,20 @@ final class Backend extends Controller
             . ' data-open="' . $open . '">'
             . '<span data-rate-status>' . ($open === 0 ? 'Alle Bilder sind bewertet.' : $open . ' Bilder noch ohne Bewertung.') . '</span> '
             . ($open > 0 ? '<button type="button" class="btn btn-secondary btn-sm" data-rate-start>Jetzt bewerten</button>' : '')
+            . $retry
             . '<small class="field-hint">Gesichter werden in diesem Browser gezählt; kein Bild verlässt dabei die Website. Das Modell (ca. 7 MB) lädt beim ersten Mal.</small>'
             . '</div>';
+    }
+
+    /** Failed face counts back into the queue, then on to "Jetzt bewerten". */
+    private function retryRating(): never
+    {
+        $album = max(0, Request::int('rate_album'));
+        if ($this->checkToken()) {
+            $count = Albums::retryFailed($album);
+            Flash::success($count === 1 ? '1 Bild wird erneut bewertet.' : $count . ' Bilder werden erneut bewertet.');
+        }
+        $this->redirect($album > 0 ? ['edit' => $album] : ['tab' => 'highlights']);
     }
 
     /**

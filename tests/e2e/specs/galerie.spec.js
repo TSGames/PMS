@@ -567,6 +567,8 @@ test('Highlights: Bilder werden im Browser bewertet, je Jahr ausgewählt und las
   await expect(page.locator('[data-rate-status]')).toHaveText('1 Bilder noch ohne Bewertung.');
   await page.locator('[data-rate-start]').click();
   await expect.poll(() => sql('SELECT MIN(sharpness) FROM mod_galerie_picture'), { timeout: 120000 }).not.toBe('-1');
+  // The page reloads by itself once done; navigating earlier gets interrupted
+  await expect(page.locator('[data-rate-status]')).toHaveText('Alle Bilder sind bewertet.', { timeout: 15000 });
 
   // Filters: features, minimum score, the selection itself
   await page.goto('admin/modul/galerie?tab=highlights&jahr=2026&merkmal=ohne');
@@ -752,4 +754,22 @@ test('Fehlende Vorschaubilder werden neu erzeugt, Einträge ohne Bilddatei nach 
   await expect(page.locator('body')).toContainText('1 Eintrag ohne Bilddatei gelöscht.');
   expect(sql(`SELECT COUNT(*) FROM mod_galerie_picture WHERE album = ${album}`)).toBe('2');
   await expect(page.locator('.galerie-repair')).toHaveCount(0);
+});
+
+test('Fehlgeschlagene Gesichtserkennung lässt sich erneut anstoßen', async ({ page }) => {
+  test.setTimeout(120000);
+  await enableGallery(page);
+  const album = await createAlbum(page, 'Erkennung Fehler', '2026-05-05');
+  await page.uncheck('[data-detect]');
+  await upload(page, [makeImage(tmpFile('f1.jpg'), 800, 600, 700), makeImage(tmpFile('f2.jpg'), 800, 600, 701)]);
+  // As when the pictures could not be loaded at rating time (server error)
+  exec(`UPDATE mod_galerie_picture SET faces = -2 WHERE album = ${album}`);
+
+  await page.goto(`admin/modul/galerie?edit=${album}`);
+  await expect(page.locator('.galerie-rate')).toContainText('Bei 2 Bildern schlug die Erkennung fehl.');
+  await submit(page, 'button[name="rate_retry"]');
+  await expect(page.locator('body')).toContainText('2 Bilder werden erneut bewertet.');
+  await expect(page.locator('[data-rate-status]')).toHaveText('2 Bilder noch ohne Bewertung.');
+  await expect(page.locator('button[name="rate_retry"]')).toHaveCount(0);
+  expect(sql(`SELECT COUNT(*) FROM mod_galerie_picture WHERE album = ${album} AND faces = -1`)).toBe('2');
 });

@@ -63,6 +63,7 @@
 
 .galerie-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--c-surface-alt, #f4f4f4); }
 .galerie-rate small { flex-basis: 100%; }
+.galerie-rate form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex-basis: 100%; margin: 0; }
 .galerie-rating { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 0.85em; }
 .galerie-admin-item select { width: 100%; }
 .galerie-admin-album { font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

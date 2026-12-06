@@ -339,6 +339,30 @@ final class Albums
         );
     }
 
+    /** Pictures whose face count failed in the browser (faces = -2). */
+    public static function failedCount(int $album = 0): int
+    {
+        return (int)Db::value(
+            'SELECT COUNT(*) FROM ' . Db::table(self::PICTURE) . ' WHERE faces = -2' . ($album > 0 ? ' AND album = :album' : ''),
+            $album > 0 ? ['album' => $album] : []
+        );
+    }
+
+    /**
+     * Puts failed face counts back into the queue. A count fails when the
+     * browser cannot load the picture (e.g. a server error at the time);
+     * without this those pictures would never be rated again.
+     */
+    public static function retryFailed(int $album = 0): int
+    {
+        $count = self::failedCount($album);
+        Db::execute(
+            'UPDATE ' . Db::table(self::PICTURE) . ' SET faces = -1 WHERE faces = -2' . ($album > 0 ? ' AND album = :album' : ''),
+            $album > 0 ? ['album' => $album] : []
+        );
+        return $count;
+    }
+
     public static function deletePicture(object $picture): void
     {
         @unlink(self::path($picture));
