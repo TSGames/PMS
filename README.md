@@ -107,6 +107,16 @@ an?
   Jahres, statt nur ein Fest zu zeigen; von Hand übersteuerbar. Die
   Gesichtserkennung läuft im Browser, kein Foto geht an Dritte.
 
+### KI-Zugang - Claude Code pflegt Inhalte mit
+
+Das Modul „KI-Zugang (MCP)“ macht die Website zu einem MCP-Server: Claude
+Code liest Kategorien und Inhalte, schreibt Texte um, legt Entwürfe an und
+veröffentlicht sie. Der Zugang läuft über Tokens, die im Backend erstellt
+und einzeln gesperrt werden (Lesen, Schreiben, Schreiben mit Code). Vor
+jeder Änderung bleibt die alte Fassung gesichert und lässt sich
+zurückholen; gelöscht wird über die Schnittstelle nichts. Einrichtung und
+Sicherheitsregeln: [docs/MCP.md](docs/MCP.md).
+
 ### Rechte nach Aufgabe
 
 Der Chorleiter pflegt nur die Termine, der Schriftführer nur die

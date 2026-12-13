@@ -13,6 +13,7 @@ use Pms\Support\EntityImage;
 use Pms\Support\Errors;
 use Pms\Support\Flash;
 use Pms\Support\Html;
+use Pms\Support\ItemWriter;
 use Pms\Support\Listing;
 use Pms\Support\Request;
 
@@ -30,9 +31,9 @@ final class ItemController extends Controller
      * Datensaetze tragen die Nummer aber noch. Sie werden wie Standard
      * behandelt und beim naechsten Speichern auf 0 gesetzt.
      */
-    private const TYPE_NEWS_ALT = 1;
-    private const TYPE_DOWNLOAD = 2;
-    private const TYPE_SPECIAL = 3;
+    private const TYPE_NEWS_ALT = ItemWriter::TYPE_NEWS_ALT;
+    private const TYPE_DOWNLOAD = ItemWriter::TYPE_DOWNLOAD;
+    private const TYPE_SPECIAL = ItemWriter::TYPE_SPECIAL;
 
     private const SPECIAL_DOWNLOAD = 2;
     private const SPECIAL_GUESTBOOK = 4;
@@ -167,7 +168,7 @@ final class ItemController extends Controller
     /** Der entfallene Typ "News" gilt als Standard. */
     private static function normalizeType(int $type): int
     {
-        return $type === self::TYPE_NEWS_ALT ? 0 : $type;
+        return ItemWriter::normalizeType($type);
     }
 
     private function valuesFromRequest(): array
@@ -725,12 +726,8 @@ final class ItemController extends Controller
 
         $name = Request::string('name');
 
-        if ($type === self::TYPE_SPECIAL) {
-            if ($special <= 0) {
-                Errors::add('typ2', 'Bitte wählen Sie die Art des Spezialinhalts.');
-            }
-        } elseif (!$this->placementIsValid($cat, $subcat)) {
-            Errors::add('subcat', 'Bitte wählen Sie eine Unterkategorie dieser Kategorie.');
+        foreach (ItemWriter::validate($type, $special, $cat, $subcat) as $field => $message) {
+            Errors::add($field, $message);
         }
 
         if (Errors::has()) {
@@ -759,30 +756,10 @@ final class ItemController extends Controller
         // Ein eigenes Erstellungsdatum ersetzt die automatische Zeit
         $customTime = $this->requestedCreationTime();
 
-        if ($type === self::TYPE_SPECIAL && $special > 0) {
-            // Eine Spezialseite gibt es je Art nur einmal
-            Db::execute(
-                'UPDATE ' . Db::table('item') . ' SET special = 0 WHERE special = :special',
-                ['special' => $special]
-            );
-        }
-
-        if ($id > 0) {
-            $data['time_changed'] = time();
-            if ($customTime !== null) {
-                $data['time'] = $customTime;
-            }
-            if (Request::checkbox('image_delete')) {
-                del_contentimg('item', $id, (string)from_db('item', $id, 'image'));
-                $data['image'] = '';
-            }
-            $saved = Db::update('item', $id, $data);
-        } else {
-            $data['time'] = $customTime ?? time();
-            $data['image'] = '';
-            $id = Db::insert('item', $data);
-            $saved = $id > 0;
-        }
+        $deleteImage = $id > 0 && Request::checkbox('image_delete');
+        $savedId = ItemWriter::save($id, $data, $customTime, $deleteImage);
+        $saved = $savedId > 0;
+        $id = $savedId > 0 ? $savedId : $id;
 
         if (!$saved) {
             $reason = Db::lastError();
@@ -839,19 +816,6 @@ final class ItemController extends Controller
         /** @var mixed $file */
         $file = $_FILES['image'] ?? null;
         return is_array($file) && (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
-    }
-
-    /** Gehört die Unterkategorie zur gewählten Kategorie? */
-    private function placementIsValid(int $cat, int $subcat): bool
-    {
-        if ($cat <= 0 || $subcat <= 0) {
-            return false;
-        }
-
-        return Db::first(
-            'SELECT id FROM ' . Db::table('subcat') . ' WHERE id = :id AND cat = :cat',
-            ['id' => $subcat, 'cat' => $cat]
-        ) !== null;
     }
 
     /** Vom Benutzer gesetztes Erstellungsdatum, sonst null. */
