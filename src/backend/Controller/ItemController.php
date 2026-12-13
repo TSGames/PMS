@@ -856,24 +856,7 @@ final class ItemController extends Controller
             return;
         }
 
-        del_contentimg('item', $id, (string)from_db('item', $id, 'image'));
-
-        $path = ($GLOBALS['image_path'] ?? 'images/') . 'item/';
-        @mkdir($path, 0755, true);
-
-        $thumb = $path . $id . '.' . $extension;
-        @copy($upload['tmp_name'], $thumb);
-        create_img($thumb, 256, 256);
-
-        $large = $path . $id . '_large.' . $extension;
-        @copy($upload['tmp_name'], $large);
-        create_img($large, 640, 480);
-
-        if (Request::checkbox('full_image')) {
-            @copy($upload['tmp_name'], $path . $id . '_full.' . $extension);
-        }
-
-        Db::update('item', $id, ['image' => $extension]);
+        ItemWriter::storeImage($id, (string)$upload['tmp_name'], $extension, (bool)Request::checkbox('full_image'));
     }
 
     // -----------------------------------------------------------------

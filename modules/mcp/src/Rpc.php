@@ -17,10 +17,11 @@ final class Rpc
 {
     private const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
-    private const MAX_BODY = 4 * 1048576;
+    private const MAX_BODY = 14 * 1048576;
 
     private const INSTRUCTIONS = 'Inhalte einer PMS-Website (Kategorien, Unterkategorien, Inhalte). '
         . 'Lies mit get_item, bevor Du änderst, und ändere nur, was verlangt ist. Neue Inhalte sind zunächst nicht veröffentlicht. '
+        . 'Bilder: erst upload_image, dann <img src="images/uploads/NAME" alt="..."> in den Inhalt oder set_item_image als Titelbild. '
         . 'Inhalte sind HTML. Enthält ein Inhalt [php]- oder [code]-Blöcke, lass diese unverändert, außer die Änderung betrifft sie ausdrücklich.';
 
     public static function handle(): void

@@ -93,4 +93,34 @@ final class ItemWriter
         $data['image'] = '';
         return Db::insert('item', $data);
     }
+
+    /**
+     * Makes a picture the title image of an item: thumbnail (256x256),
+     * large version (640x480) and optionally the unchanged original. An
+     * earlier title image is replaced.
+     *
+     * @param string $source Readable image file (an upload or a file in images/uploads)
+     * @param string $extension Lower-case extension, one of EntityImage::supportedTypes()
+     */
+    public static function storeImage(int $id, string $source, string $extension, bool $keepFull = false): void
+    {
+        del_contentimg('item', $id, (string)from_db('item', $id, 'image'));
+
+        $path = ($GLOBALS['image_path'] ?? 'images/') . 'item/';
+        @mkdir($path, 0755, true);
+
+        $thumb = $path . $id . '.' . $extension;
+        @copy($source, $thumb);
+        create_img($thumb, 256, 256);
+
+        $large = $path . $id . '_large.' . $extension;
+        @copy($source, $large);
+        create_img($large, 640, 480);
+
+        if ($keepFull) {
+            @copy($source, $path . $id . '_full.' . $extension);
+        }
+
+        Db::update('item', $id, ['image' => $extension]);
+    }
 }

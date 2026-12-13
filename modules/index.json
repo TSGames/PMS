@@ -33,16 +33,16 @@
         {
             "id": "mcp",
             "name": "KI-Zugang (MCP)",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "description": "Lässt Claude Code Inhalte der Website lesen und bearbeiten (MCP über HTTP). Zugang nur mit Token, jede Änderung ist protokolliert und rücknehmbar.",
             "files": {
-                "module.php": "1fb98a765a65c1f33421e666783256375df4028bfc417cb7881a622df11634c1",
+                "module.php": "7d17a9bd01d86b21825c6f854bde5a67cf2b1afb11c0d06fc9dd138e06379fc9",
                 "schema.sql": "276dd897a5b555d7be7689d0e45803a9944d7990cea53b85b82e34a90ed23a39",
                 "src/Backend.php": "58c07223c1de11efba241483f1f2d9a625145c64f7884e7081004c6d206ebc86",
-                "src/Rpc.php": "58dd00888a1f814acc90bf3e3576219af668bc7480334d914e3d87e95c5995e3",
+                "src/Rpc.php": "a1e88b30c6096d47daba8abf24b719ded6d11d7a1fc43f51d7afab675adda0e5",
                 "src/Tokens.php": "2fb40a0d3df5a332300d889763318a39da698552400871bd22c61b19afbe01f3",
                 "src/ToolError.php": "d4b4319ff1db6e6b876110c3f25cfecc2098194f43d2c3d579611ddd221c9bf9",
-                "src/Tools.php": "88aadb1bd8897b7c2e95789da3d21fca27881122e7e166d0cc3253fc4e0ae613"
+                "src/Tools.php": "3bfebed83964765aaa82edcc2bdf1c4b96ffe7a123e07be4fff1cf1398284856"
             }
         },
         {

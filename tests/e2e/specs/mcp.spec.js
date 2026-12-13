@@ -217,6 +217,61 @@ test('[php] und [code]: ohne Code-Recht gesperrt, mit Recht byte-genau gespeiche
   expect(sql("SELECT COUNT(*) FROM mod_mcp_log WHERE ok = 0 AND code = 1")).not.toBe('0');
 });
 
+test('Bilder: hochladen wird neu kodiert und verkleinert, Titelbild und Einfügen', async ({ page, request }) => {
+  const write = await createToken(page, 'Schreiben', 2);
+  const read = await createToken(page, 'Lesen', 1);
+  const code = await createToken(page, 'Code', 3);
+  const structure = (await tool(request, write, 'list_structure')).data.categories.find((c) => c.subcategories.length);
+  const place = { cat: structure.id, subcat: structure.subcategories[0].id };
+
+  // A big picture with EXIF-like extras: only pixels may survive
+  const big = execFileSync('php', ['-r', `
+    $g = imagecreatetruecolor(3200, 2000);
+    imagefill($g, 0, 0, imagecolorallocate($g, 200, 40, 40));
+    ob_start(); imagepng($g); echo base64_encode(ob_get_clean());
+  `], { encoding: 'utf8' });
+
+  expect((await tool(request, read, 'upload_image', { filename: 'x.png', data: big })).error).toBe(true);
+  expect((await tool(request, write, 'upload_image', { filename: 'x.png', data: 'kein base64!' })).error).toBe(true);
+  const text = Buffer.from('<?php echo 1;').toString('base64');
+  expect((await tool(request, write, 'upload_image', { filename: 'x.jpg', data: text })).error).toBe(true);
+
+  const first = await tool(request, write, 'upload_image', { filename: 'Konzert Foto (1).PNG', data: big });
+  expect(first.error).toBe(false);
+  expect(first.data.name).toMatch(/^Konzert_Foto_1\.jpg$/);
+  expect(first.data.width).toBe(1600);
+  expect(first.data.height).toBe(1000);
+  expect(first.data.html).toBe('<img src="images/uploads/Konzert_Foto_1.jpg" alt="">');
+  const served = await request.get(first.data.path);
+  expect(served.status()).toBe(200);
+  expect(served.headers()['content-type']).toContain('image/jpeg');
+
+  // The same name again never overwrites
+  const second = await tool(request, write, 'upload_image', { filename: 'Konzert Foto (1).png', data: 'data:image/png;base64,' + big });
+  expect(second.data.name).toBe('Konzert_Foto_1_1.jpg');
+
+  const listed = await tool(request, read, 'list_images', { query: 'konzert' });
+  expect(listed.data.images.map((i) => i.name).sort()).toEqual(['Konzert_Foto_1.jpg', 'Konzert_Foto_1_1.jpg']);
+
+  const item = (await tool(request, write, 'create_item', { name: 'Mit Bild', ...place, content: '<p>Text</p>' })).data.id;
+  expect((await tool(request, write, 'set_item_image', { id: item, image: '../config.php' })).error).toBe(true);
+  expect((await tool(request, write, 'set_item_image', { id: item, image: 'gibt-es-nicht.jpg' })).error).toBe(true);
+  expect((await tool(request, read, 'set_item_image', { id: item, image: first.data.name })).error).toBe(true);
+  const set = await tool(request, write, 'set_item_image', { id: item, image: first.data.name });
+  expect(set.error).toBe(false);
+  expect(sql(`SELECT image FROM item WHERE id = ${item}`)).toBe('jpg');
+  expect((await request.get(`images/item/${item}.jpg`)).status()).toBe(200);
+  expect((await request.get(`images/item/${item}_large.jpg`)).status()).toBe(200);
+
+  // Pictures go into the text as plain HTML
+  expect((await tool(request, write, 'update_item', { id: item, content: first.data.html })).error).toBe(false);
+
+  // An item with code is closed to a plain write token here as well
+  const scripted = (await tool(request, code, 'create_item', { name: 'Skript', ...place, content: '[php]echo 1;[/php]' })).data.id;
+  expect((await tool(request, write, 'set_item_image', { id: scripted, image: first.data.name })).error).toBe(true);
+  expect((await tool(request, code, 'set_item_image', { id: scripted, image: first.data.name })).error).toBe(false);
+});
+
 test('Gesperrte Tokens, abgestufte Rechte und das Backend', async ({ page, request, browser }) => {
   const token = await createToken(page, 'Laptop', 2);
   expect((await rpc(request, token, 'ping')).status).toBe(200);

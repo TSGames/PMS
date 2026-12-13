@@ -4,6 +4,8 @@ namespace Pms\Modules\Mcp;
 
 use Pms\Data\Db;
 use Pms\Support\Editor;
+use Pms\Support\EntityImage;
+use Pms\Support\ImageShrink;
 use Pms\Support\ItemWriter;
 
 /**
@@ -25,6 +27,11 @@ final class Tools
     private const MAX_DESCRIPTION = 50_000;
     private const MAX_CONTENT = 2_000_000;
     private const MAX_LINK = 1000;
+
+    /** Pictures for the content: folder, size of an upload (decoded) and edge after shrinking. */
+    private const UPLOAD_DIR = 'images/uploads/';
+    private const MAX_IMAGE_BYTES = 8_000_000;
+    private const MAX_IMAGE_EDGE = 1600;
 
     /** Type "standard" and "download"; special pages are not created here. */
     private const CREATABLE_TYPES = [0, 2];
@@ -80,6 +87,21 @@ final class Tools
             'restore_item' => [Tokens::WRITE, 'Eine frühere Fassung (version aus item_history) wiederherstellen. Der jetzige Stand wird zuvor gesichert.', [
                 'version' => ['type' => 'integer', 'description' => 'Nummer eines Eintrags aus item_history'],
             ], ['version']],
+            'list_images' => [Tokens::READ, 'Bilder, die für Inhalte hochgeladen sind (images/uploads), das jüngste zuerst.', [
+                'query' => ['type' => 'string', 'description' => 'Suchwort im Dateinamen'],
+                'limit' => ['type' => 'integer', 'description' => 'Standard 50, höchstens 200'],
+            ], []],
+            'upload_image' => [Tokens::WRITE, 'Bild hochladen (JPEG, PNG, GIF oder WebP, höchstens 8 MB). Es wird auf höchstens '
+                . self::MAX_IMAGE_EDGE . ' Pixel Kantenlänge verkleinert und als JPEG gespeichert. Danach mit <img src="images/uploads/NAME" alt="…"> in einen Inhalt einfügen '
+                . 'oder mit set_item_image als Titelbild setzen. Vorhandene Bilder werden nie überschrieben.', [
+                'filename' => ['type' => 'string', 'description' => 'Dateiname, z. B. konzert.jpg (daraus entsteht der Name)'],
+                'data' => ['type' => 'string', 'description' => 'Bild als Base64'],
+            ], ['filename', 'data']],
+            'set_item_image' => [Tokens::WRITE, 'Ein hochgeladenes Bild (Name aus list_images oder upload_image) als Titelbild eines Inhalts setzen. Ein bisheriges Titelbild wird ersetzt.', [
+                'id' => $id,
+                'image' => ['type' => 'string', 'description' => 'Dateiname unter images/uploads'],
+                'keep_original' => ['type' => 'boolean', 'description' => 'Das Original zusätzlich ablegen'],
+            ], ['id', 'image']],
             'top_items' => [Tokens::READ, 'Die meistgelesenen Inhalte der letzten Tage.', [
                 'days' => ['type' => 'integer', 'description' => 'Standard 7'],
                 'limit' => ['type' => 'integer', 'description' => 'Standard 10'],
@@ -131,6 +153,9 @@ final class Tools
             'publish_item' => self::publishItem($token, $arguments),
             'item_history' => self::itemHistory($arguments),
             'restore_item' => self::restoreItem($token, self::int($arguments, 'version', true)),
+            'list_images' => self::listImages($arguments),
+            'upload_image' => self::uploadImage($token, $arguments),
+            'set_item_image' => self::setItemImage($token, $arguments),
             'top_items' => self::topItems($arguments),
         };
     }
@@ -279,9 +304,122 @@ final class Tools
         return ['days' => $days, 'items' => $top];
     }
 
+    /** @param array<mixed> $arguments */
+    private static function listImages(array $arguments): array
+    {
+        $query = mb_strtolower(self::string($arguments, 'query'));
+        $limit = max(1, min(200, self::int($arguments, 'limit') ?: 50));
+
+        $files = [];
+        foreach (glob(self::UPLOAD_DIR . '*') ?: [] as $path) {
+            $name = basename($path);
+            if (is_file($path) && ($query === '' || str_contains(mb_strtolower($name), $query)) && self::imageExtension($name) !== '') {
+                $files[$name] = (int)@filemtime($path);
+            }
+        }
+        arsort($files);
+
+        $images = [];
+        foreach (array_slice(array_keys($files), 0, $limit) as $name) {
+            $size = @getimagesize(self::UPLOAD_DIR . $name);
+            $images[] = [
+                'name' => $name,
+                'path' => self::UPLOAD_DIR . $name,
+                'width' => (int)($size[0] ?? 0),
+                'height' => (int)($size[1] ?? 0),
+                'kb' => (int)round((int)@filesize(self::UPLOAD_DIR . $name) / 1024),
+                'uploaded' => self::date($files[$name]),
+            ];
+        }
+        return ['total' => count($files), 'images' => $images];
+    }
+
     // -----------------------------------------------------------------
     // Writing
     // -----------------------------------------------------------------
+
+    /** @param array<mixed> $arguments */
+    private static function uploadImage(object $token, array $arguments): array
+    {
+        $data = $arguments['data'] ?? null;
+        if (!is_string($data) || $data === '') {
+            throw new ToolError('data: Das Bild als Base64 fehlt.');
+        }
+        // A data: address is fine too
+        $data = (string)preg_replace('/^data:[^,]*,/', '', trim($data));
+        if (strlen($data) > self::MAX_IMAGE_BYTES * 4 / 3 + 16) {
+            throw new ToolError('Das Bild ist zu groß (höchstens ' . (int)(self::MAX_IMAGE_BYTES / 1_000_000) . ' MB). Bitte vorher verkleinern.');
+        }
+        $binary = base64_decode($data, true);
+        if ($binary === false || $binary === '') {
+            throw new ToolError('data: Kein gültiges Base64.');
+        }
+
+        // Decoding and encoding anew: nothing of the upload (EXIF, embedded scripts) reaches the site
+        $temp = (string)tempnam(sys_get_temp_dir(), 'pms-mcp-');
+        try {
+            file_put_contents($temp, $binary);
+            $image = ImageShrink::load($temp);
+        } finally {
+            @unlink($temp);
+        }
+        if (is_string($image)) {
+            throw new ToolError($image);
+        }
+
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $scale = min(1.0, self::MAX_IMAGE_EDGE / max($width, $height));
+        if ($scale < 1.0) {
+            $scaled = imagescale($image, max(1, (int)round($width * $scale)), -1, IMG_BICUBIC);
+            $image = $scaled === false ? $image : $scaled;
+        }
+
+        $base = (string)preg_replace('/_+/', '_', trim(link_name((string)pathinfo(self::string($arguments, 'filename'), PATHINFO_FILENAME)), '_'));
+        $base = substr($base === '' ? 'bild' : $base, 0, 60);
+        @mkdir(self::UPLOAD_DIR, 0755, true);
+        $name = $base . '.jpg';
+        for ($counter = 1; file_exists(self::UPLOAD_DIR . $name); $counter++) {
+            $name = $base . '_' . $counter . '.jpg';
+        }
+        if (!imagejpeg($image, self::UPLOAD_DIR . $name, 85)) {
+            throw new ToolError('Das Bild ließ sich nicht speichern (ist images/uploads beschreibbar?).');
+        }
+
+        Tokens::log($token, 'upload_image', 0, true, 'Bild: ' . $name, false);
+        return [
+            'name' => $name,
+            'path' => self::UPLOAD_DIR . $name,
+            'width' => imagesx($image),
+            'height' => imagesy($image),
+            'kb' => (int)round((int)filesize(self::UPLOAD_DIR . $name) / 1024),
+            'html' => '<img src="' . self::UPLOAD_DIR . $name . '" alt="">',
+        ];
+    }
+
+    /** @param array<mixed> $arguments */
+    private static function setItemImage(object $token, array $arguments): array
+    {
+        $item = self::item(self::int($arguments, 'id', true));
+        $name = basename(self::string($arguments, 'image'));
+        $extension = self::imageExtension($name);
+        if ($name === '' || $extension === '' || !is_file(self::UPLOAD_DIR . $name)) {
+            throw new ToolError('image: Dieses Bild gibt es unter images/uploads nicht (list_images zeigt die vorhandenen).');
+        }
+        self::guardCode($token, 'set_item_image', (int)$item->id, [(string)$item->description, (string)$item->content]);
+
+        Tokens::log($token, 'set_item_image', (int)$item->id, true, 'Titelbild: ' . $name, false, (array)$item);
+        ItemWriter::storeImage((int)$item->id, self::UPLOAD_DIR . $name, $extension, ($arguments['keep_original'] ?? false) === true);
+        Db::update('item', (int)$item->id, ['time_changed' => time()]);
+        return ['id' => (int)$item->id, 'image' => $name, 'hint' => 'Das frühere Titelbild ist ersetzt (nicht wiederherstellbar).'];
+    }
+
+    /** Lower-case extension if it is a picture type the site handles, else empty. */
+    private static function imageExtension(string $name): string
+    {
+        $extension = strtolower((string)pathinfo($name, PATHINFO_EXTENSION));
+        return in_array($extension, EntityImage::supportedTypes(), true) ? $extension : '';
+    }
 
     /** @param array<mixed> $arguments */
     private static function createItem(object $token, array $arguments): array

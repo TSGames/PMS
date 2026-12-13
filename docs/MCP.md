@@ -57,8 +57,26 @@ Tokens werden nur als SHA-256 gespeichert und lassen sich einzeln sperren.
 | `update_item` | Schreiben | Felder ändern, auch bei veröffentlichten Inhalten |
 | `publish_item` | Schreiben | veröffentlichen oder verbergen |
 | `restore_item` | Schreiben | frühere Fassung wiederherstellen |
+| `list_images` | Lesen | hochgeladene Bilder (`images/uploads`) |
+| `upload_image` | Schreiben | Bild als Base64 hochladen |
+| `set_item_image` | Schreiben | hochgeladenes Bild als Titelbild setzen |
 
 Es gibt kein Löschen und keine Benutzer- oder Konfigurationsverwaltung.
+
+## Bilder
+
+`upload_image` nimmt JPEG, PNG, GIF oder WebP bis 8 MB (als Base64, auch als
+`data:`-Adresse). Das Bild wird dekodiert und neu als JPEG gespeichert, auf
+höchstens 1600 Pixel Kantenlänge verkleinert; EXIF-Daten und eingebettete
+Inhalte gehen dabei verloren, bei Transparenz wird der Hintergrund weiß, ein
+animiertes GIF wird zum Standbild. Der Name wird aus dem Dateinamen gebildet,
+ein vorhandenes Bild wird nie überschrieben.
+
+Ins Textfeld kommt das Bild als `<img src="images/uploads/NAME" alt="…">`;
+die Antwort von `upload_image` liefert das fertige HTML. Als Titelbild setzt es
+`set_item_image` (Vorschaubild 256 px, große Fassung 640 px, wie im Backend).
+Ein ersetztes Titelbild ist nicht wiederherstellbar; hochgeladene Bilder lassen
+sich über die Schnittstelle nicht löschen.
 
 ## Sicherung und Protokoll
 
