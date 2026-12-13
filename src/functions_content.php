@@ -447,23 +447,16 @@
 							{
 							$s=1;
 						}
+						$str="<nav class=\"pager\" aria-label=\"Seiten\"><span class=\"pager_label\">Seite</span>";
+						if($s>1)
+							{
+							$str.="<span class=\"pager_gap\">&hellip;</span>";
+						}
 						for($i=$s;$i<=$e;$i++)
 							{
-							if($i!=$s)
-								{
-								$str.=" | ";
-							}
-							else
-								{
-								$str.="Seite: ";
-								if($i>1)
-									{
-									$str.="... ";
-								}
-							}
 							if($i==$content_page)
 								{
-								$str.=$i;
+								$str.="<span class=\"pager_current\" aria-current=\"page\">".$i."</span>";
 							}
 							else
 								{
@@ -476,7 +469,11 @@
 								$str.=make_link($i,$str2.$i,$cat,$subcat,$item);
 							}
 						}
-						$str.=$add;
+						if($add!="")
+							{
+							$str.="<span class=\"pager_gap\">&hellip;</span>";
+						}
+						$str.="</nav>";
 						return $str;
 					}
 				}
