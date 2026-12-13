@@ -6,7 +6,7 @@
 return [
     'id' => 'mcp',
     'name' => 'KI-Zugang (MCP)',
-    'version' => '1.2.0',
+    'version' => '1.3.0',
     'description' => 'Lässt Claude Code Inhalte der Website lesen und bearbeiten (MCP über HTTP). Zugang nur mit Token, jede Änderung ist protokolliert und rücknehmbar.',
     'icon' => 'shield',
     'controller' => \Pms\Modules\Mcp\Backend::class,

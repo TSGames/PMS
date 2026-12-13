@@ -5,6 +5,7 @@
 
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('child_process');
+const fs = require('fs');
 const { login, logout, resetDatabase, submit } = require('../lib/admin');
 
 function sql(query) {
@@ -33,10 +34,13 @@ async function enableModule(page) {
 }
 
 /** Creates a token in the backend and returns its secret. */
-async function createToken(page, name, level) {
+async function createToken(page, name, level, design = false) {
   await page.goto('admin/modul/mcp');
   await page.fill('#name', name);
   await page.selectOption('#level', String(level));
+  if (design) {
+    await page.check('input[name="design"]');
+  }
   await submit(page, 'input[name="token_create"]');
   const text = await page.locator('code', { hasText: /^pms_[0-9a-f]{40}$/ }).first().innerText();
   const match = text.match(/pms_[0-9a-f]{40}/);
@@ -304,6 +308,68 @@ test('Bilder als Datei per HTTP hochladen (curl)', async ({ page, request }) => 
   const named = await (await send(write, png, 'egal.png', { filename: 'Chor Foto.png' })).json();
   expect(named.name).toBe('Chor_Foto_1.jpg');
   expect(sql("SELECT COUNT(*) FROM mod_mcp_log WHERE tool = 'upload_image'")).toBe('2');
+});
+
+test('Template und Stylesheet: nur mit Design, gesichert, #content bleibt, Code nur mit Code-Recht', async ({ page, request }) => {
+  const plain = await createToken(page, 'Schreiben', 2);
+  const design = await createToken(page, 'Design', 2, true);
+  const both = await createToken(page, 'Beides', 3, true);
+  const dir = '/var/template/';
+  const originalCss = fs.readFileSync(dir + 'style.css', 'utf8');
+  const originalTemplate = fs.readFileSync(dir + 'template.html', 'utf8');
+
+  try {
+    // Without the Design right the tools do not even show up
+    const names = (await rpc(request, plain, 'tools/list')).body.result.tools.map((t) => t.name);
+    expect(names).toContain('get_template_file');
+    expect(names).not.toContain('update_template_file');
+    const refused = await tool(request, plain, 'update_template_file', { name: 'style.css', content: 'x' });
+    expect(refused.error).toBe(true);
+    expect(refused.data).toContain('Design');
+    expect(fs.readFileSync(dir + 'style.css', 'utf8')).toBe(originalCss);
+
+    // Reading
+    const files = (await tool(request, plain, 'list_template_files')).data.files;
+    expect(files.find((f) => f.name === 'style.css').editable).toBe(true);
+    expect((await tool(request, plain, 'get_template_file', { name: 'style.css' })).data.content).toBe(originalCss);
+    for (const bad of ['../config.php', 'sub/style.css', '.htaccess', 'x.php', '']) {
+      expect((await tool(request, plain, 'get_template_file', { name: bad })).error, bad).toBe(true);
+    }
+
+    // Changing: replaced, served, old version kept
+    const css = originalCss + '\n/* mcp-test */\n';
+    const changed = await tool(request, design, 'update_template_file', { name: 'style.css', content: css });
+    expect(changed.error).toBe(false);
+    expect(fs.readFileSync(dir + 'style.css', 'utf8')).toBe(css);
+    expect(await (await request.get('template_files/style.css')).text()).toContain('mcp-test');
+    expect(fs.readdirSync(dir).filter((f) => f.startsWith('.style.css.'))).toEqual([]);
+
+    const history = (await tool(request, design, 'template_history', { name: 'style.css' })).data.history;
+    expect(history[0].restorable).toBe(true);
+    expect((await tool(request, plain, 'restore_template_file', { version: history[0].version })).error).toBe(true);
+    expect((await tool(request, design, 'restore_template_file', { version: history[0].version })).error).toBe(false);
+    expect(fs.readFileSync(dir + 'style.css', 'utf8')).toBe(originalCss);
+
+    // The template keeps its content placeholder
+    const broken = await tool(request, design, 'update_template_file', { name: 'template.html', content: '<html><body>leer</body></html>' });
+    expect(broken.error).toBe(true);
+    expect(fs.readFileSync(dir + 'template.html', 'utf8')).toBe(originalTemplate);
+
+    // Code in a file needs the code right as well (a .txt is never run)
+    const withCode = '[php]echo 1;[/php]';
+    expect((await tool(request, design, 'update_template_file', { name: 'mcp-test.txt', content: withCode })).error).toBe(true);
+    expect(fs.existsSync(dir + 'mcp-test.txt')).toBe(false);
+    expect((await tool(request, both, 'update_template_file', { name: 'mcp-test.txt', content: withCode })).error).toBe(false);
+    expect(fs.readFileSync(dir + 'mcp-test.txt', 'utf8')).toBe(withCode);
+    // A file created by a change has no earlier state to go back to
+    const created = (await tool(request, both, 'template_history', { name: 'mcp-test.txt' })).data.history[0];
+    expect((await tool(request, both, 'restore_template_file', { version: created.version })).error).toBe(true);
+    expect((await tool(request, design, 'update_template_file', { name: 'mcp-test.txt', content: 'harmlos' })).error).toBe(true);
+  } finally {
+    fs.writeFileSync(dir + 'style.css', originalCss);
+    fs.writeFileSync(dir + 'template.html', originalTemplate);
+    fs.rmSync(dir + 'mcp-test.txt', { force: true });
+  }
 });
 
 test('Gesperrte Tokens, abgestufte Rechte und das Backend', async ({ page, request, browser }) => {

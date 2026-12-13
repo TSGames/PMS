@@ -22,6 +22,7 @@ final class Rpc
     private const INSTRUCTIONS = 'Inhalte einer PMS-Website (Kategorien, Unterkategorien, Inhalte). '
         . 'Lies mit get_item, bevor Du änderst, und ändere nur, was verlangt ist. Neue Inhalte sind zunächst nicht veröffentlicht. '
         . 'Bilder: erst upload_image (kleine Bilder; große Fotos als Datei per curl an module.php?m=mcp&e=upload, Feld image), dann <img src="images/uploads/NAME" alt="..."> in den Inhalt oder set_item_image als Titelbild. '
+        . 'Das Aussehen steckt in Template-Dateien (template.html, style.css): list_template_files, get_template_file, update_template_file - nur mit dem Recht Design, eigene Anpassungen in style.css. '
         . 'Inhalte sind HTML. Enthält ein Inhalt [php]- oder [code]-Blöcke, lass diese unverändert, außer die Änderung betrifft sie ausdrücklich.';
 
     public static function handle(): void

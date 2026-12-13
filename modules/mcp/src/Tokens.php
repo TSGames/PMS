@@ -32,15 +32,37 @@ final class Tokens
     /** Days a log entry (and with it the saved earlier version) is kept. */
     private const KEEP_DAYS = 365;
 
-    /** @return string The new token, to be shown once */
-    public static function create(string $name, int $level, int $user): string
+    private static bool $migrated = false;
+
+    /**
+     * Tables of version 1.0 to 1.2 lack the column "design". schema.sql
+     * only holds repeatable statements (no ALTER), so it is added here.
+     */
+    private static function migrate(): void
     {
+        if (self::$migrated) {
+            return;
+        }
+        self::$migrated = true;
+        foreach (Db::select('PRAGMA table_info(' . Db::table(self::TOKEN) . ')') as $column) {
+            if ((string)$column->name === 'design') {
+                return;
+            }
+        }
+        Db::execute('ALTER TABLE ' . Db::table(self::TOKEN) . ' ADD COLUMN design INTEGER NOT NULL DEFAULT 0');
+    }
+
+    /** @return string The new token, to be shown once */
+    public static function create(string $name, int $level, int $user, bool $design = false): string
+    {
+        self::migrate();
         $plain = 'pms_' . bin2hex(random_bytes(20));
         Db::insert(self::TOKEN, [
             'name' => $name,
             'hash' => self::hash($plain),
             'hint' => substr($plain, 0, 8) . '…' . substr($plain, -4),
             'level' => $level,
+            'design' => $design && $level >= self::WRITE ? 1 : 0,
             'user' => $user,
             'created' => time(),
         ]);
@@ -56,6 +78,7 @@ final class Tokens
         if (preg_match('/^pms_[0-9a-f]{40}$/', $plain) !== 1) {
             return null;
         }
+        self::migrate();
         $token = Db::first(
             'SELECT * FROM ' . Db::table(self::TOKEN) . ' WHERE hash = :hash AND revoked = 0',
             ['hash' => self::hash($plain)]
@@ -70,6 +93,8 @@ final class Tokens
         }
         // [php] blocks run code on the server: only for a super administrator
         $token->level = $type >= Auth::TYPE_SUPERADMIN ? (int)$token->level : min((int)$token->level, self::WRITE);
+        // Template files are for tokens that may write at all
+        $token->design = (int)$token->design === 1 && (int)$token->level >= self::WRITE ? 1 : 0;
 
         if ((int)$token->last_used < time() - 60) {
             Db::update(self::TOKEN, (int)$token->id, ['last_used' => time()]);
@@ -80,6 +105,7 @@ final class Tokens
     /** @return list<object> */
     public static function all(): array
     {
+        self::migrate();
         return Db::select(
             'SELECT t.*, u.name AS user_name FROM ' . Db::table(self::TOKEN) . ' t LEFT JOIN ' . Db::table('user')
             . ' u ON u.id = t.user ORDER BY t.revoked, t.id DESC'

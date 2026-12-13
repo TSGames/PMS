@@ -55,7 +55,7 @@ final class Backend extends Controller
             } elseif ($level === Tokens::CODE && !Auth::isSuperAdmin()) {
                 Flash::error('„Schreiben mit Code“ darf nur ein Super-Administrator vergeben.');
             } else {
-                $plain = Tokens::create($name, $level, Auth::userId());
+                $plain = Tokens::create($name, $level, Auth::userId(), Request::checkbox('design') === 1);
                 Flash::success('Token „' . Html::e($name) . '“ erstellt. Es wird nur jetzt angezeigt, danach lässt es sich nicht mehr ablesen:<br>'
                     . '<code>' . Html::e($plain) . '</code>');
             }
@@ -102,7 +102,7 @@ final class Backend extends Controller
             $rows[] = [
                 Html::e((string)$token->name),
                 '<code>' . Html::e((string)$token->hint) . '</code>',
-                Html::e(Tokens::LEVELS[(int)$token->level] ?? '?'),
+                Html::e((Tokens::LEVELS[(int)$token->level] ?? '?') . ((int)($token->design ?? 0) === 1 ? ' + Design' : '')),
                 Html::e((string)$token->user_name),
                 Html::e(date('d.m.Y', (int)$token->created)),
                 (int)$token->last_used > 0 ? Html::e(date('d.m.Y H:i', (int)$token->last_used)) : 'nie',
@@ -145,6 +145,10 @@ final class Backend extends Controller
                         'name' => 'level',
                         'hint' => 'Mit „Code“ kann Claude Programmcode auf dem Server ändern, der auf der Website ausgeführt wird. '
                             . 'Nur bei Bedarf vergeben; ein verlorenes Token mit diesem Recht ist ein Zugriff auf den ganzen Server.',
+                    ])
+                    . Form::field('Design', '<label><input type="checkbox" name="design" value="1"> Template und Stylesheet ändern</label>', [
+                        'name' => 'design',
+                        'hint' => 'Nur zusammen mit „Schreiben“. Ein fehlerhaftes Template betrifft jede Seite; jede Änderung ist gesichert und lässt sich zurücknehmen.',
                     ])),
                 Form::actions('token_create', 'Token erstellen', '')
             )

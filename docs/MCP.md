@@ -42,6 +42,18 @@ Server. Ohne dieses Recht sind Inhalte mit Code-Blöcken für das Token
 gesperrt, auch für unverfängliche Änderungen wie den Titel, damit nichts
 versehentlich beschädigt wird.
 
+**Design** ist ein zusätzliches Häkchen beim Token (nur zusammen mit
+Schreiben): Es erlaubt, `template.html`, `style.css` und andere Dateien im
+Template-Ordner (`/var/template`) zu lesen und zu ändern. Ein fehlerhaftes
+Template betrifft jede Seite, deshalb wird es getrennt vergeben. Erlaubt sind
+nur Dateien direkt in diesem Ordner mit der Endung `html`, `css`, `js` oder
+`txt`. Jede Änderung sichert die alte Datei im Protokoll
+(`restore_template_file`), geschrieben wird atomar. `template.html` muss
+`#content` behalten. Enthält eine Datei `[php]` oder `[code]`, braucht es
+zusätzlich „Schreiben mit Code“. Der Ordner muss für den Webserver
+beschreibbar sein; eigene Anpassungen gehören in `style.css`, das Basis-
+Stylesheet `pms.css` gehört zum Image.
+
 Tokens werden nur als SHA-256 gespeichert und lassen sich einzeln sperren.
 
 ## Werkzeuge
@@ -60,6 +72,8 @@ Tokens werden nur als SHA-256 gespeichert und lassen sich einzeln sperren.
 | `list_images` | Lesen | hochgeladene Bilder (`images/uploads`) |
 | `upload_image` | Schreiben | Bild als Base64 hochladen |
 | `set_item_image` | Schreiben | hochgeladenes Bild als Titelbild setzen |
+| `list_template_files`, `get_template_file`, `template_history` | Lesen | Template-Dateien lesen |
+| `update_template_file`, `restore_template_file` | Design | Template-Dateien ändern, zurücknehmen |
 
 Es gibt kein Löschen und keine Benutzer- oder Konfigurationsverwaltung.
 

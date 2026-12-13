@@ -3,7 +3,8 @@
 
 -- One row per access token. Only the SHA-256 of the token is stored; the
 -- token itself is shown once, when it is created. level: 1 read, 2 write,
--- 3 write including [php]/[code] blocks. user: the administrator whose name
+-- 3 write including [php]/[code] blocks. design: 1 may also change the
+-- template files (Design; the column is added to older tables by Tokens). user: the administrator whose name
 -- the changes are made in.
 CREATE TABLE IF NOT EXISTS {prefix}mod_mcp_token (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -11,6 +12,7 @@ CREATE TABLE IF NOT EXISTS {prefix}mod_mcp_token (
   hash TEXT NOT NULL UNIQUE,
   hint TEXT NOT NULL DEFAULT '',
   level INTEGER NOT NULL DEFAULT 1,
+  design INTEGER NOT NULL DEFAULT 0,
   user INTEGER NOT NULL DEFAULT 0,
   created INTEGER NOT NULL DEFAULT 0,
   last_used INTEGER NOT NULL DEFAULT 0,

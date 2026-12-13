@@ -33,6 +33,9 @@ final class Tools
     public const MAX_IMAGE_BYTES = 8_000_000;
     private const MAX_IMAGE_EDGE = 1600;
 
+    /** Pseudo level of the template tools: "write" plus the Design right of the token. */
+    private const DESIGN = 9;
+
     /** Type "standard" and "download"; special pages are not created here. */
     private const CREATABLE_TYPES = [0, 2];
 
@@ -102,6 +105,22 @@ final class Tools
                 'image' => ['type' => 'string', 'description' => 'Dateiname unter images/uploads'],
                 'keep_original' => ['type' => 'boolean', 'description' => 'Das Original zusätzlich ablegen'],
             ], ['id', 'image']],
+            'list_template_files' => [Tokens::READ, 'Dateien im Template-Ordner (template.html, style.css, …); editable sagt, ob die Werkzeuge sie ändern dürfen.', [], []],
+            'get_template_file' => [Tokens::READ, 'Eine Template-Datei lesen (html, css, js, txt). Immer vor dem Ändern lesen.', [
+                'name' => ['type' => 'string', 'description' => 'Dateiname, z. B. style.css'],
+            ], ['name']],
+            'update_template_file' => [self::DESIGN, 'Eine Template-Datei ersetzen oder neu anlegen; content ist der ganze neue Dateiinhalt. Die alte Fassung wird gesichert. '
+                . 'template.html muss #content behalten. Eigene Anpassungen gehören in style.css.', [
+                'name' => ['type' => 'string', 'description' => 'Dateiname, z. B. style.css'],
+                'content' => ['type' => 'string', 'description' => 'Ganzer neuer Dateiinhalt'],
+            ], ['name', 'content']],
+            'template_history' => [Tokens::READ, 'Änderungen an einer Template-Datei, mit den Nummern gesicherter Fassungen.', [
+                'name' => ['type' => 'string'],
+                'limit' => ['type' => 'integer', 'description' => 'Standard 20'],
+            ], ['name']],
+            'restore_template_file' => [self::DESIGN, 'Eine frühere Fassung einer Template-Datei wiederherstellen (version aus template_history). Der jetzige Stand wird zuvor gesichert.', [
+                'version' => ['type' => 'integer'],
+            ], ['version']],
             'top_items' => [Tokens::READ, 'Die meistgelesenen Inhalte der letzten Tage.', [
                 'days' => ['type' => 'integer', 'description' => 'Standard 7'],
                 'limit' => ['type' => 'integer', 'description' => 'Standard 10'],
@@ -118,7 +137,7 @@ final class Tools
     {
         $list = [];
         foreach (self::definitions() as $name => [$level, $description, $properties, $required]) {
-            if ((int)$token->level < $level) {
+            if (!self::allowed($token, $level)) {
                 continue;
             }
             $schema = ['type' => 'object', 'properties' => $properties === [] ? new \stdClass() : $properties];
@@ -140,8 +159,10 @@ final class Tools
         if ($definition === null) {
             throw new ToolError('Unbekanntes Werkzeug: ' . $name);
         }
-        if ((int)$token->level < $definition[0]) {
-            throw new ToolError('Dieses Token darf nur lesen.');
+        if (!self::allowed($token, $definition[0])) {
+            throw new ToolError($definition[0] === self::DESIGN && (int)$token->level >= Tokens::WRITE
+                ? 'Dieses Token hat nicht das Recht „Design“ (Template und Stylesheet).'
+                : 'Dieses Token darf nur lesen.');
         }
 
         return match ($name) {
@@ -153,6 +174,11 @@ final class Tools
             'publish_item' => self::publishItem($token, $arguments),
             'item_history' => self::itemHistory($arguments),
             'restore_item' => self::restoreItem($token, self::int($arguments, 'version', true)),
+            'list_template_files' => ['files' => Design::files()],
+            'get_template_file' => ['name' => self::string($arguments, 'name'), 'content' => Design::read(self::string($arguments, 'name'))],
+            'update_template_file' => self::updateTemplateFile($token, $arguments),
+            'template_history' => ['name' => self::string($arguments, 'name'), 'history' => Design::history(self::string($arguments, 'name'), self::int($arguments, 'limit') ?: 20)],
+            'restore_template_file' => Design::restore($token, self::int($arguments, 'version', true)),
             'list_images' => self::listImages($arguments),
             'upload_image' => self::uploadImage($token, $arguments),
             'set_item_image' => self::setItemImage($token, $arguments),
@@ -302,6 +328,22 @@ final class Tools
             $top[] = ['id' => (int)$row->id, 'name' => (string)$row->name, 'views' => (int)$row->views];
         }
         return ['days' => $days, 'items' => $top];
+    }
+
+    /** Does the token may use a tool that needs this level (or the Design right)? */
+    private static function allowed(object $token, int $level): bool
+    {
+        return $level === self::DESIGN ? (int)$token->design === 1 : (int)$token->level >= $level;
+    }
+
+    /** @param array<mixed> $arguments */
+    private static function updateTemplateFile(object $token, array $arguments): array
+    {
+        $content = $arguments['content'] ?? null;
+        if (!is_string($content)) {
+            throw new ToolError('content: Text erwartet.');
+        }
+        return Design::write($token, 'update_template_file', self::string($arguments, 'name'), $content);
     }
 
     /** @param array<mixed> $arguments */
