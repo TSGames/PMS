@@ -6,7 +6,7 @@
 return [
     'id' => 'mcp',
     'name' => 'KI-Zugang (MCP)',
-    'version' => '1.1.0',
+    'version' => '1.2.0',
     'description' => 'Lässt Claude Code Inhalte der Website lesen und bearbeiten (MCP über HTTP). Zugang nur mit Token, jede Änderung ist protokolliert und rücknehmbar.',
     'icon' => 'shield',
     'controller' => \Pms\Modules\Mcp\Backend::class,
@@ -19,5 +19,7 @@ return [
     // POST module.php?m=mcp&e=rpc; the endpoint checks the token itself
     'endpoints' => [
         'rpc' => [\Pms\Modules\Mcp\Rpc::class, 'handle'],
+        // Picture as a file (multipart), for curl: module.php?m=mcp&e=upload
+        'upload' => [\Pms\Modules\Mcp\Upload::class, 'handle'],
     ],
 ];

@@ -21,7 +21,7 @@ final class Rpc
 
     private const INSTRUCTIONS = 'Inhalte einer PMS-Website (Kategorien, Unterkategorien, Inhalte). '
         . 'Lies mit get_item, bevor Du änderst, und ändere nur, was verlangt ist. Neue Inhalte sind zunächst nicht veröffentlicht. '
-        . 'Bilder: erst upload_image, dann <img src="images/uploads/NAME" alt="..."> in den Inhalt oder set_item_image als Titelbild. '
+        . 'Bilder: erst upload_image (kleine Bilder; große Fotos als Datei per curl an module.php?m=mcp&e=upload, Feld image), dann <img src="images/uploads/NAME" alt="..."> in den Inhalt oder set_item_image als Titelbild. '
         . 'Inhalte sind HTML. Enthält ein Inhalt [php]- oder [code]-Blöcke, lass diese unverändert, außer die Änderung betrifft sie ausdrücklich.';
 
     public static function handle(): void
@@ -33,15 +33,7 @@ final class Rpc
             header('Allow: POST');
             self::plain(405, 'Nur POST');
         }
-        if (!self::secureTransport()) {
-            self::plain(400, 'Nur über HTTPS');
-        }
-
-        $token = Tokens::find(self::secret());
-        if ($token === null) {
-            header('WWW-Authenticate: Bearer realm="pms"');
-            self::plain(401, 'Token fehlt oder ist ungültig');
-        }
+        $token = self::authenticate();
 
         $body = (string)file_get_contents('php://input', false, null, 0, self::MAX_BODY + 1);
         if (strlen($body) > self::MAX_BODY) {
@@ -68,6 +60,27 @@ final class Rpc
             exit;
         }
         self::json($batch ? $answers : $answers[0]);
+    }
+
+    /**
+     * The token of the request, after the checks every endpoint of the
+     * module needs: HTTPS, and a valid bearer token. Answers 400/401 and
+     * ends the script otherwise.
+     */
+    public static function authenticate(): object
+    {
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+
+        if (!self::secureTransport()) {
+            self::plain(400, 'Nur über HTTPS');
+        }
+        $token = Tokens::find(self::secret());
+        if ($token === null) {
+            header('WWW-Authenticate: Bearer realm="pms"');
+            self::plain(401, 'Token fehlt oder ist ungültig');
+        }
+        return $token;
     }
 
     /**
@@ -154,7 +167,7 @@ final class Rpc
         return (string)json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
-    private static function json(mixed $data, int $status = 200): never
+    public static function json(mixed $data, int $status = 200): never
     {
         http_response_code($status);
         header('Content-Type: application/json; charset=utf-8');
@@ -162,7 +175,7 @@ final class Rpc
         exit;
     }
 
-    private static function plain(int $status, string $text): never
+    public static function plain(int $status, string $text): never
     {
         http_response_code($status);
         header('Content-Type: text/plain; charset=utf-8');

@@ -272,6 +272,40 @@ test('Bilder: hochladen wird neu kodiert und verkleinert, Titelbild und Einfüge
   expect((await tool(request, code, 'set_item_image', { id: scripted, image: first.data.name })).error).toBe(false);
 });
 
+test('Bilder als Datei per HTTP hochladen (curl)', async ({ page, request }) => {
+  const write = await createToken(page, 'Schreiben', 2);
+  const read = await createToken(page, 'Lesen', 1);
+  const png = Buffer.from(execFileSync('php', ['-r', `
+    $g = imagecreatetruecolor(2400, 1200);
+    imagefill($g, 0, 0, imagecolorallocate($g, 20, 80, 200));
+    ob_start(); imagepng($g); echo base64_encode(ob_get_clean());
+  `], { encoding: 'utf8' }), 'base64');
+  const url = 'module.php?m=mcp&e=upload';
+  const send = (token, buffer, name = 'Chor Foto.png', fields = {}) => request.post(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    multipart: { image: { name, mimeType: 'image/png', buffer }, ...fields },
+  });
+
+  expect((await request.get(url)).status()).toBe(405);
+  expect((await send('', png)).status()).toBe(401);
+  expect((await send(read, png)).status()).toBe(403);
+  expect((await send(write, Buffer.from('<?php echo 1;'), 'x.jpg')).status()).toBe(422);
+  expect((await request.post(url, { headers: { Authorization: `Bearer ${write}` }, multipart: { other: 'x' } })).status()).toBe(400);
+
+  const ok = await send(write, png);
+  expect(ok.status()).toBe(200);
+  const body = await ok.json();
+  expect(body.name).toBe('Chor_Foto.jpg');
+  expect(body.width).toBe(1600);
+  expect(body.html).toBe('<img src="images/uploads/Chor_Foto.jpg" alt="">');
+  expect((await request.get(body.path)).headers()['content-type']).toContain('image/jpeg');
+
+  // A name given as form field wins, and nothing is overwritten
+  const named = await (await send(write, png, 'egal.png', { filename: 'Chor Foto.png' })).json();
+  expect(named.name).toBe('Chor_Foto_1.jpg');
+  expect(sql("SELECT COUNT(*) FROM mod_mcp_log WHERE tool = 'upload_image'")).toBe('2');
+});
+
 test('Gesperrte Tokens, abgestufte Rechte und das Backend', async ({ page, request, browser }) => {
   const token = await createToken(page, 'Laptop', 2);
   expect((await rpc(request, token, 'ping')).status).toBe(200);

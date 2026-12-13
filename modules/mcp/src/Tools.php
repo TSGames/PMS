@@ -30,7 +30,7 @@ final class Tools
 
     /** Pictures for the content: folder, size of an upload (decoded) and edge after shrinking. */
     private const UPLOAD_DIR = 'images/uploads/';
-    private const MAX_IMAGE_BYTES = 8_000_000;
+    public const MAX_IMAGE_BYTES = 8_000_000;
     private const MAX_IMAGE_EDGE = 1600;
 
     /** Type "standard" and "download"; special pages are not created here. */
@@ -355,14 +355,28 @@ final class Tools
             throw new ToolError('data: Kein gültiges Base64.');
         }
 
-        // Decoding and encoding anew: nothing of the upload (EXIF, embedded scripts) reaches the site
         $temp = (string)tempnam(sys_get_temp_dir(), 'pms-mcp-');
         try {
             file_put_contents($temp, $binary);
-            $image = ImageShrink::load($temp);
+            return self::storeImageFile($token, $temp, self::string($arguments, 'filename'), 'upload_image');
         } finally {
             @unlink($temp);
         }
+    }
+
+    /**
+     * Stores a picture file for use in content: decoded and encoded anew
+     * (nothing of the upload - EXIF, embedded scripts - reaches the site),
+     * at most MAX_IMAGE_EDGE pixels, as JPEG, under a name that is free.
+     *
+     * @param string $file Readable file with the picture
+     * @param string $filename The name the sender gave it; the stored name is derived from it
+     * @return array<string, mixed>
+     * @throws ToolError
+     */
+    public static function storeImageFile(object $token, string $file, string $filename, string $tool): array
+    {
+        $image = ImageShrink::load($file);
         if (is_string($image)) {
             throw new ToolError($image);
         }
@@ -375,7 +389,7 @@ final class Tools
             $image = $scaled === false ? $image : $scaled;
         }
 
-        $base = (string)preg_replace('/_+/', '_', trim(link_name((string)pathinfo(self::string($arguments, 'filename'), PATHINFO_FILENAME)), '_'));
+        $base = (string)preg_replace('/_+/', '_', trim(link_name((string)pathinfo($filename, PATHINFO_FILENAME)), '_'));
         $base = substr($base === '' ? 'bild' : $base, 0, 60);
         @mkdir(self::UPLOAD_DIR, 0755, true);
         $name = $base . '.jpg';
@@ -386,7 +400,7 @@ final class Tools
             throw new ToolError('Das Bild ließ sich nicht speichern (ist images/uploads beschreibbar?).');
         }
 
-        Tokens::log($token, 'upload_image', 0, true, 'Bild: ' . $name, false);
+        Tokens::log($token, $tool, 0, true, 'Bild: ' . $name, false);
         return [
             'name' => $name,
             'path' => self::UPLOAD_DIR . $name,

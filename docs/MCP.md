@@ -72,6 +72,18 @@ Inhalte gehen dabei verloren, bei Transparenz wird der Hintergrund weiß, ein
 animiertes GIF wird zum Standbild. Der Name wird aus dem Dateinamen gebildet,
 ein vorhandenes Bild wird nie überschrieben.
 
+**Große Fotos als Datei:** Wer das Bild als Datei hat (Shell, curl), schickt es
+direkt, ohne Umweg über das Modell:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -F image=@foto.jpg \
+  "https://example.org/module.php?m=mcp&e=upload"
+```
+
+Ergebnis, Verkleinerung und Rechte (Schreiben) wie bei `upload_image`; die
+Antwort ist JSON mit `name`, `path` und `html`. Optional ändert das Feld
+`filename` den Namen.
+
 Ins Textfeld kommt das Bild als `<img src="images/uploads/NAME" alt="…">`;
 die Antwort von `upload_image` liefert das fertige HTML. Als Titelbild setzt es
 `set_item_image` (Vorschaubild 256 px, große Fassung 640 px, wie im Backend).
