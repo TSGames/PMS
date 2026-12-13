@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pms": {
+      "type": "http",
+      "url": "https://maennerchor.net/module.php?m=mcp&e=rpc",
+      "headers": {
+        "Authorization": "Bearer ${PMS_MCP_TOKEN}"
+      }
+    }
+  }
+}
