@@ -20,14 +20,6 @@ braucht keinen zusätzlichen Dienst.
 
    (Die genaue Adresse zeigt die Backend-Seite.)
 
-Für Claude Code in der Cloud (oder jedes andere Projekt-Setup) liegt im
-Repository eine `.mcp.json`; das Token kommt aus der Umgebungsvariable
-`PMS_MCP_TOKEN` (in der Cloud als Geheimnis der Umgebung speichern, nicht
-ins Repository schreiben). Dort muss die Website außerdem in der
-Netzwerk-Freigabe stehen. MCP-Server werden beim Start einer Sitzung
-geladen, nach der Einrichtung also eine neue Sitzung beginnen. Bei einer
-anderen Adresse die URL in `.mcp.json` anpassen.
-
 Die Schnittstelle nimmt nur HTTPS an (außer unter `localhost`). Hinter einem
 Proxy muss dieser `X-Forwarded-Proto: https` weitergeben. Der Webserver muss
 den Header `Authorization` an PHP geben; mit `mod_php` im Docker-Image ist
