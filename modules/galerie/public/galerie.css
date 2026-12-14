@@ -94,7 +94,7 @@
 }
 .galerie .galerie-card:active { transform: scale(0.98); }
 .galerie-cover { position: relative; display: block; aspect-ratio: 4 / 3; background: #ddd; overflow: hidden; }
-.galerie .galerie-cover img { width: 100%; height: 100%; object-fit: cover; }
+.galerie .galerie-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .galerie-card-text { display: block; padding: 8px 10px 10px; }
 .galerie-card-text strong { display: block; line-height: 1.25; overflow-wrap: anywhere; }
 .galerie-card-text small { display: block; margin-top: 3px; color: #666; }
@@ -126,12 +126,13 @@
 }
 .galerie .galerie-grid a {
     display: block;
+    position: relative;
     aspect-ratio: 1;
     overflow: hidden;
     background: #ddd;
     -webkit-tap-highlight-color: transparent;
 }
-.galerie .galerie-grid img { width: 100%; height: 100%; object-fit: cover; }
+.galerie .galerie-grid img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 .galerie-empty { color: #666; font-style: italic; }
 
