@@ -220,8 +220,9 @@ test('Erinnerungen: Backend-Reiter zeigt den Stand und verschickt Nachrichten', 
   await api(page, { do: 'save', endpoint: ENDPOINT, p256dh: KEY, auth: AUTH, probe: '1440', veranstaltung: '0' });
 
   await page.goto('admin/modul/termine?tab=push');
-  await expect(page.locator('.form-card').first()).toContainText('1 Gerät hat Erinnerungen eingeschaltet');
-  await expect(page.locator('.form-card').first()).toContainText('1 für Proben, 0 für Veranstaltungen');
+  const stand = page.locator('.form-card', { hasText: 'Stand' });
+  await expect(stand).toContainText('1 Gerät hat Erinnerungen eingeschaltet');
+  await expect(stand).toContainText('1 für Proben, 0 für Veranstaltungen');
 
   // Ohne Überschrift keine Nachricht
   await submit(page, 'input[name="push_message"]');

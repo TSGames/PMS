@@ -116,7 +116,7 @@ anlegen“ übernimmt eine Angabe in die gepflegten Orte.
 | `#termine_<kennung>#` | die kommenden Termine einer Gruppe, vergangene eingeklappt darunter |
 | `#termine_kalender_<kennung>#` | der Kalender einer Gruppe; Einträge zeigen bis zu zwei Zeilen, Antippen öffnet alle Angaben |
 | `#probenplan_<kennung>#` | zwei Sätze: nächste Singstunde und nächster Termin einer Gruppe |
-| `#termine_erinnerung#` | Aufklappmenü „Erinnerungen aufs Handy“ (steckt auch in `#termine#`) |
+| `#termine_erinnerung#` | Aufklappmenü „Erinnerungen aufs Handy“ (steckt auch in `#termine#`; leer, solange die Erinnerungen ausgeschaltet sind) |
 
 Mit den Kennungen `chor` und `bergfreunde` ersetzen `#probenplan_chor#`
 und `#probenplan_bergfreunde#` die bisherigen Variablen
@@ -162,6 +162,13 @@ Gruppen; ein zweiter Lauf legt nichts doppelt an. Die bisherige Regel
 die Einstellung „Veranstaltungen von“ der Gruppe.
 
 ### Erinnerungen aufs Handy
+
+**Ausgeschaltet, bis Du sie einschaltest:** im Backend unter Termine, Reiter
+„Erinnerungen“, „Erinnerungen auf der Website anbieten“. Ausgeschaltet gibt
+es kein Menü, keine Schnittstelle und keinen Versand. Schon gespeicherte
+Abos bleiben dann liegen; „Alle Abos löschen …“ entfernt sie (mit Rückfrage).
+Weil die Erinnerungen die Adresse des Browsers speichern, gehört vorher ein
+Hinweis in die Datenschutzerklärung (siehe unten).
 
 Mitglieder können sich vor Proben und Veranstaltungen per Push-Nachricht
 erinnern lassen, ohne App und ohne Anmeldung. Im Menü „Erinnerungen aufs
