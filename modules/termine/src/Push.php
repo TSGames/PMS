@@ -22,6 +22,10 @@ final class Push
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
 
+        if (!Reminders::enabled()) {
+            self::send(['error' => 'Nicht verfügbar'], 404);
+        }
+
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             header('Allow: POST');
             self::send(['error' => 'Nur POST'], 405);
@@ -70,6 +74,12 @@ final class Push
     /** The service worker: shows a notification and opens the page on a tap. */
     public static function worker(): void
     {
+        if (!Reminders::enabled()) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo 'Not found';
+            return;
+        }
         header('Content-Type: application/javascript; charset=utf-8');
         header('Cache-Control: no-cache');
         header('X-Content-Type-Options: nosniff');

@@ -100,3 +100,10 @@ CREATE TABLE IF NOT EXISTS {prefix}mod_termine_push_attempt (
   ip TEXT NOT NULL,
   time INTEGER NOT NULL
 );
+
+-- 1.9: settings of the module; "push_enabled" = 1 offers the reminders (off
+-- by default, a site has to decide on it, see the privacy notice)
+CREATE TABLE IF NOT EXISTS {prefix}mod_termine_setting (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);

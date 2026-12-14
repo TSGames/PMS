@@ -85,6 +85,11 @@ final class Backend extends Controller
         if (Request::submitted('legacy_import')) {
             $this->runImport();
         }
+        if (Request::submitted('push_settings') && $this->checkToken()) {
+            Reminders::setEnabled(Request::checkbox('push_enabled') === 1);
+            Flash::success(Request::checkbox('push_enabled') === 1 ? 'Erinnerungen sind eingeschaltet.' : 'Erinnerungen sind ausgeschaltet.');
+            $this->redirect(['tab' => 'push']);
+        }
         if (Request::submitted('push_message')) {
             $page = $this->sendPushMessage();
             if ($page !== null) {
@@ -126,6 +131,10 @@ final class Backend extends Controller
         }
 
         // Confirmation pages
+        if (Request::string('delete_push') === 'all' && Reminders::statistics()['devices'] > 0) {
+            return $this->confirm('push_all', 0, 'Alle Erinnerungs-Abos löschen (' . Reminders::statistics()['devices'] . ' Geräte)',
+                'Die Geräte bekommen keine Erinnerungen mehr, bis sie diese im Menü der Website erneut einschalten.');
+        }
         if (($id = Request::queryInt('delete')) > 0 && ($event = Events::find($id)) !== null) {
             return $this->confirm('event', $id, 'Termin löschen: ' . $this->describe($event));
         }
@@ -1423,7 +1432,7 @@ final class Backend extends Controller
     /** Message from the maintainers to every device that has reminders on. */
     private function sendPushMessage(): ?string
     {
-        if (!$this->checkToken()) {
+        if (!$this->checkToken() || !Reminders::enabled()) {
             return null;
         }
 
@@ -1448,14 +1457,43 @@ final class Backend extends Controller
     private function remindersOverview(string $title = '', string $body = ''): string
     {
         $stats = Reminders::statistics();
+        $enabled = Reminders::enabled();
+
+        $switch = Form::check(Html::checkbox('push_enabled', $enabled), 'Erinnerungen auf der Website anbieten', [
+            'name' => 'push_enabled',
+            'hint' => 'Aus, bis Du es einschaltest. Die Erinnerungen speichern die Adresse des Browsers beim '
+                . 'Benachrichtigungsdienst (Google, Mozilla, Apple oder Microsoft): Erwähne das in der '
+                . 'Datenschutzerklärung, bevor Du sie einschaltest. Ausgeschaltet gibt es kein Menü und es wird nichts verschickt.',
+        ]);
+
+        $html = Components::pageHeader('Termine', 'Erinnerungen per Push-Nachricht.')
+            . $this->tabs('push')
+            . Html::formOpen($this->action(), ['tab' => 'push'])
+            . Form::card(
+                Form::section('Erinnerungen', $switch),
+                '<div class="form-actions"><input type="submit" name="push_settings" value="Speichern"></div>'
+            )
+            . Html::formClose();
 
         $overview = '<p><strong>' . $stats['devices'] . '</strong> '
             . ($stats['devices'] === 1 ? 'Gerät hat' : 'Geräte haben') . ' Erinnerungen eingeschaltet: '
-            . $stats['probe'] . ' für Proben, ' . $stats['veranstaltung'] . ' für Veranstaltungen.</p>'
-            . '<p>Die Mitglieder schalten die Erinnerungen selbst ein, über das Menü „Erinnerungen aufs Handy“ '
-            . 'im Platzhalter <code>#termine#</code> oder einzeln mit <code>#termine_erinnerung#</code>. '
-            . 'Es wird kein Name gespeichert, nur die Adresse des Browsers beim Benachrichtigungsdienst. '
-            . 'Verschickt wird alle 15 Minuten, je Termin einmal.</p>';
+            . $stats['probe'] . ' für Proben, ' . $stats['veranstaltung'] . ' für Veranstaltungen.</p>';
+        if ($enabled) {
+            $overview .= '<p>Die Mitglieder schalten die Erinnerungen selbst ein, über das Menü „Erinnerungen aufs Handy“ '
+                . 'im Platzhalter <code>#termine#</code> oder einzeln mit <code>#termine_erinnerung#</code>. '
+                . 'Es wird kein Name gespeichert. Verschickt wird alle 15 Minuten, je Termin einmal.</p>';
+        } elseif ($stats['devices'] > 0) {
+            $overview .= '<p>Solange die Erinnerungen ausgeschaltet sind, wird nichts verschickt. '
+                . 'Die Abos bleiben gespeichert, bis Du sie löschst.</p>';
+        }
+        $actions = $stats['devices'] > 0
+            ? '<div class="form-actions">' . Html::button('Alle Abos löschen …', $this->url(['tab' => 'push', 'delete_push' => 'all']), 'btn btn-secondary') . '</div>'
+            : '';
+        $html .= Form::card(Form::section('Stand', $overview), $actions);
+
+        if (!$enabled) {
+            return $html;
+        }
 
         $fields = Form::field('Überschrift', Html::input('push_title', $title, ['id' => 'push_title', 'maxlength' => 80]), [
             'name' => 'push_title',
@@ -1465,9 +1503,7 @@ final class Backend extends Controller
             'hint' => 'Kurz halten; erscheint unter der Überschrift.',
         ]);
 
-        return Components::pageHeader('Termine', 'Erinnerungen per Push-Nachricht.')
-            . $this->tabs('push')
-            . Form::card(Form::section('Stand', $overview))
+        return $html
             . Html::formOpen($this->action(), ['tab' => 'push'])
             . Form::card(
                 Form::section('Nachricht an alle senden', $fields),
@@ -1497,6 +1533,11 @@ final class Backend extends Controller
                 Flash::success('Gruppe gelöscht.');
                 $this->redirect(['tab' => 'groups']);
 
+            case 'push_all':
+                $count = Reminders::removeAll();
+                Flash::success($count === 1 ? '1 Abo gelöscht.' : $count . ' Abos gelöscht.');
+                $this->redirect(['tab' => 'push']);
+
             case 'place':
                 Db::delete(Events::PLACE, $id);
                 Flash::success('Ort gelöscht.');
@@ -1520,7 +1561,7 @@ final class Backend extends Controller
     /** Confirmation page; the base class only knows one kind of record per area. */
     private function confirm(string $kind, int $id, string $question, string $hint = ''): string
     {
-        $back = ['event' => [], 'group' => ['tab' => 'groups'], 'place' => ['tab' => 'places']][$kind] ?? [];
+        $back = ['event' => [], 'group' => ['tab' => 'groups'], 'place' => ['tab' => 'places'], 'push_all' => ['tab' => 'push']][$kind] ?? [];
 
         return Components::pageHeader('Löschen bestätigen')
             . Html::formOpen($this->action())

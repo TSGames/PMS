@@ -28,11 +28,17 @@ final class View
 
     /**
      * #termine_erinnerung# - folding menu to switch on reminders by push
-     * message. Hidden until the script has found out that the browser can
+     * message; empty while the reminders are off (tab "Erinnerungen" in
+     * the backend). Hidden until the script has found out that the browser can
      * do it (js: termine-push.js), so nobody sees a menu that cannot work.
      */
     public static function reminders(): string
     {
+        // Off by default: no menu, nothing is asked of the browser
+        if (!Reminders::enabled()) {
+            return '';
+        }
+
         $options = static function (string $kind): string {
             $html = '<option value="0">Keine Erinnerung</option>';
             foreach (Reminders::LEADS as $minutes => $label) {

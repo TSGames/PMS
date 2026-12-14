@@ -64,13 +64,84 @@ function api(page, data, headers = {}) {
   return page.request.post('module.php?m=termine&e=push', { form: data, headers });
 }
 
+function switchReminders(on) {
+  exec(`INSERT OR REPLACE INTO mod_termine_setting (name, value) VALUES ('push_enabled', '${on ? 1 : 0}')`);
+}
+
 test.beforeEach(async ({ page }) => {
   resetDatabase();
   await login(page, 'admin');
   await enableTermine(page);
 });
 
+// Off until a site decides: no menu, no endpoint, no sending, and the
+// switch lives in the backend
+test('Erinnerungen: sind standardmäßig aus und im Backend einschaltbar', async ({ page }) => {
+  exec(`UPDATE item SET content = '#termine#' WHERE id = 2`);
+
+  await page.goto('index.php?item=2');
+  await expect(page.locator('[data-termine-push]')).toHaveCount(0);
+  expect((await page.request.get('module.php?m=termine&e=sw')).status()).toBe(404);
+  expect((await api(page, { do: 'save', endpoint: ENDPOINT, p256dh: KEY, auth: AUTH, probe: '1440' })).status()).toBe(404);
+  expect(sql('SELECT COUNT(*) FROM mod_termine_push')).toBe('0');
+
+  // Backend: the tab offers the switch, but no message form yet
+  await page.goto('admin/modul/termine?tab=push');
+  await expect(page.locator('input[name="push_enabled"]')).not.toBeChecked();
+  await expect(page.locator('input[name="push_message"]')).toHaveCount(0);
+
+  await page.check('input[name="push_enabled"]');
+  await submit(page, 'input[name="push_settings"]');
+  await expect(page.locator('.info_ok')).toContainText('eingeschaltet');
+  await expect(page.locator('input[name="push_message"]')).toBeVisible();
+
+  await page.goto('index.php?item=2');
+  await expect(page.locator('[data-termine-push]')).toBeVisible();
+  expect((await api(page, { do: 'save', endpoint: ENDPOINT, p256dh: KEY, auth: AUTH, probe: '1440' })).status()).toBe(200);
+
+  // Off again: the subscription stays but nothing is offered or sent
+  await page.goto('admin/modul/termine?tab=push');
+  await page.uncheck('input[name="push_enabled"]');
+  await submit(page, 'input[name="push_settings"]');
+  await expect(page.locator('.info_ok')).toContainText('ausgeschaltet');
+  expect(sql('SELECT COUNT(*) FROM mod_termine_push')).toBe('1');
+  await page.goto('index.php?item=2');
+  await expect(page.locator('[data-termine-push]')).toHaveCount(0);
+});
+
+test('Erinnerungen: alle Abos lassen sich mit Rückfrage löschen', async ({ page }) => {
+  switchReminders(true);
+  await api(page, { do: 'save', endpoint: ENDPOINT, p256dh: KEY, auth: AUTH, probe: '1440' });
+  exec(`INSERT INTO mod_termine_push_sent (sub, event, lead, stamp) VALUES (1, 1, 1440, '2099-01-01 19:30')`);
+
+  await page.goto('admin/modul/termine?tab=push&delete_push=all');
+  await expect(page.locator('.form-card')).toContainText('Alle Erinnerungs-Abos löschen');
+  // Backing out deletes nothing
+  await page.getByRole('link', { name: 'Abbrechen' }).click();
+  expect(sql('SELECT COUNT(*) FROM mod_termine_push')).toBe('1');
+
+  await page.goto('admin/modul/termine?tab=push&delete_push=all');
+  await submit(page, 'input[name="confirm_delete"]');
+  expect(sql('SELECT COUNT(*) FROM mod_termine_push')).toBe('0');
+  expect(sql('SELECT COUNT(*) FROM mod_termine_push_sent')).toBe('0');
+});
+
+test('Erinnerungen: ausgeschaltet verschickt der Cron nichts', async ({ page }) => {
+  exec(`INSERT INTO mod_termine_event (id, typ, datum, uhrzeit, ort, titel) VALUES (1, 'probe', '${inDays(1)}', '19:30', '', '')`);
+  const alt = Math.floor(Date.now() / 1000) - 3 * 86400;
+  exec(`INSERT INTO mod_termine_push (id, endpoint, p256dh, auth, probe_lead, veranstaltung_lead, created, changed) VALUES
+    (1, '${ENDPOINT}', '${KEY}', '${AUTH}', 4320, 0, ${alt}, ${alt})`);
+
+  runCron();
+  expect(sql('SELECT COUNT(*) FROM mod_termine_push_sent')).toBe('0');
+
+  switchReminders(true);
+  runCron();
+  expect(sql('SELECT COUNT(*) FROM mod_termine_push_sent')).toBe('1');
+});
+
 test('Erinnerungen: Endpunkt nimmt nur echte Abos an und verwaltet sie anonym', async ({ page }) => {
+  switchReminders(true);
   expect((await page.request.get('module.php?m=termine&e=push')).status()).toBe(405);
 
   // Unbekannt, dann ungültige Ziele und Schlüssel
@@ -101,6 +172,7 @@ test('Erinnerungen: Endpunkt nimmt nur echte Abos an und verwaltet sie anonym', 
 });
 
 test('Erinnerungen: zu viele schreibende Anfragen werden gebremst, die Adresse nur als Hash gespeichert', async ({ page }) => {
+  switchReminders(true);
   let blocked = 0;
   for (let i = 0; i < 24; i++) {
     const response = await api(page, { do: 'remove', endpoint: ENDPOINT + i });
@@ -115,6 +187,7 @@ test('Erinnerungen: zu viele schreibende Anfragen werden gebremst, die Adresse n
 });
 
 test('Erinnerungen: Aufklappmenü auf der Website, Service Worker und Platzhalter', async ({ page }) => {
+  switchReminders(true);
   exec(`INSERT INTO mod_termine_group (id, name, slug, sort) VALUES (1, 'Chor', 'chor', 10), (2, 'Bergfreunde', 'bergfreunde', 20)`);
   exec(`UPDATE item SET content = '<p>Vorab</p>#termine_erinnerung#' WHERE id = 2`);
 
@@ -143,6 +216,7 @@ test('Erinnerungen: Aufklappmenü auf der Website, Service Worker und Platzhalte
 });
 
 test('Erinnerungen: Backend-Reiter zeigt den Stand und verschickt Nachrichten', async ({ page }) => {
+  switchReminders(true);
   await api(page, { do: 'save', endpoint: ENDPOINT, p256dh: KEY, auth: AUTH, probe: '1440', veranstaltung: '0' });
 
   await page.goto('admin/modul/termine?tab=push');
@@ -159,6 +233,7 @@ test('Erinnerungen: Backend-Reiter zeigt den Stand und verschickt Nachrichten', 
 });
 
 test('Erinnerungen: der Cron schickt jede fällige Erinnerung einmal und übergeht defekte Abos', async ({ page }) => {
+  switchReminders(true);
   const morgen = inDays(1);
   exec(`INSERT INTO mod_termine_event (id, typ, datum, uhrzeit, ort, titel) VALUES
     (1, 'probe', '${morgen}', '19:30', 'Gemeindehaus', ''),

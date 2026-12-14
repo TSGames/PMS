@@ -19,6 +19,7 @@ final class Reminders
     public const TABLE = 'mod_termine_push';
     public const SENT = 'mod_termine_push_sent';
     public const ATTEMPT = 'mod_termine_push_attempt';
+    public const SETTING = 'mod_termine_setting';
 
     /** Minutes before the start => label of the choice. */
     public const LEADS = [
@@ -49,6 +50,39 @@ final class Reminders
      * address, so it must be one of theirs and never an arbitrary host.
      */
     private const PUSH_HOSTS = ['googleapis.com', 'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com'];
+
+    // -----------------------------------------------------------------
+    // Switch
+    // -----------------------------------------------------------------
+
+    /**
+     * Are the reminders offered? Off until a site switches them on: they
+     * store the push address of a browser, which a site has to mention in
+     * its privacy notice first.
+     */
+    public static function enabled(): bool
+    {
+        return (string)Db::value('SELECT value FROM ' . Db::table(self::SETTING) . " WHERE name = 'push_enabled'") === '1';
+    }
+
+    public static function setEnabled(bool $enabled): void
+    {
+        Db::execute(
+            'INSERT INTO ' . Db::table(self::SETTING) . " (name, value) VALUES ('push_enabled', :value)"
+            . ' ON CONFLICT(name) DO UPDATE SET value = excluded.value',
+            ['value' => $enabled ? '1' : '0']
+        );
+    }
+
+    /** Deletes every subscription and what was recorded about them. */
+    public static function removeAll(): int
+    {
+        $count = Db::count(self::TABLE);
+        Db::execute('DELETE FROM ' . Db::table(self::SENT));
+        Db::execute('DELETE FROM ' . Db::table(self::TABLE));
+
+        return $count;
+    }
 
     // -----------------------------------------------------------------
     // Subscriptions
@@ -228,6 +262,9 @@ final class Reminders
     public static function run(int $now): void
     {
         Db::execute('DELETE FROM ' . Db::table(self::ATTEMPT) . ' WHERE time < :time', ['time' => $now - 3600]);
+        if (!self::enabled()) {
+            return;
+        }
         Db::execute(
             'DELETE FROM ' . Db::table(self::SENT) . ' WHERE stamp < :stamp OR sub NOT IN (SELECT id FROM ' . Db::table(self::TABLE) . ')',
             ['stamp' => (new \DateTimeImmutable('@' . ($now - 3 * 86400)))->setTimezone(Events::timezone())->format('Y-m-d')]
@@ -368,6 +405,9 @@ final class Reminders
      */
     public static function broadcast(string $title, string $body): array
     {
+        if (!self::enabled()) {
+            return ['sent' => 0, 'failed' => 0, 'removed' => 0];
+        }
         $byPage = [];
         foreach (Db::select('SELECT * FROM ' . Db::table(self::TABLE)) as $row) {
             $byPage[(string)$row->page][] = $row;
