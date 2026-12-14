@@ -20,9 +20,58 @@ final class View
             . '<div class="termine-kopf"><button type="button" class="termine-drucken" data-termine-print hidden>'
             . 'Drucken / Als PDF speichern</button></div>'
             . self::next()
+            . self::reminders()
             . self::upcomingList()
             . self::calendar()
             . '</div>';
+    }
+
+    /**
+     * #termine_erinnerung# - folding menu to switch on reminders by push
+     * message. Hidden until the script has found out that the browser can
+     * do it (js: termine-push.js), so nobody sees a menu that cannot work.
+     */
+    public static function reminders(): string
+    {
+        $options = static function (string $kind): string {
+            $html = '<option value="0">Keine Erinnerung</option>';
+            foreach (Reminders::LEADS as $minutes => $label) {
+                $html .= '<option value="' . $minutes . '"' . ($minutes === Reminders::DEFAULT_LEADS[$kind] ? ' selected' : '') . '>'
+                    . self::e($label . ' vorher') . '</option>';
+            }
+            return $html;
+        };
+
+        $groups = '';
+        if (count(Events::groups()) > 1) {
+            $groups = '<fieldset class="te-gruppen"><legend>Für welche Gruppen</legend>'
+                . '<p class="te-hinweis">Ohne Auswahl für alle.</p>';
+            foreach (Events::groups() as $group) {
+                $groups .= '<label class="te-gruppe"><input type="checkbox" name="te_gruppe" value="' . (int)$group->id . '"> '
+                    . self::e((string)$group->name) . '</label>';
+            }
+            $groups .= '</fieldset>';
+        }
+
+        return '<details class="termine-erinnerung" hidden data-termine-push'
+            . ' data-api="' . self::e(\Pms\Module\Registry::endpointUrl('termine', 'push')) . '"'
+            . ' data-worker="' . self::e(\Pms\Module\Registry::endpointUrl('termine', 'sw')) . '"'
+            . ' data-key="' . self::e(Push::publicKey()) . '">'
+            . '<summary>Erinnerungen aufs Handy</summary>'
+            . '<div class="te-inhalt">'
+            . '<p class="te-status" data-te-status aria-live="polite"></p>'
+            . '<div class="te-felder" data-te-fields>'
+            . '<label class="te-feld">Proben <select name="te_probe">' . $options('probe') . '</select></label>'
+            . '<label class="te-feld">Veranstaltungen <select name="te_veranstaltung">' . $options('veranstaltung') . '</select></label>'
+            . $groups
+            . '</div>'
+            . '<div class="te-aktionen">'
+            . '<button type="button" class="te-an" data-te-on>Erinnerungen aktivieren</button>'
+            . '<button type="button" class="te-aus" data-te-off hidden>Ausschalten</button>'
+            . '</div>'
+            . '<p class="te-hinweis">Freiwillig und anonym: Es wird kein Name gespeichert, nur die Adresse '
+            . 'dieses Browsers beim Benachrichtigungsdienst. Mit „Ausschalten“ wird sie gelöscht.</p>'
+            . '</div></details>';
     }
 
     /** #termine_naechste# - exactly one next rehearsal and one next event, of all groups. */

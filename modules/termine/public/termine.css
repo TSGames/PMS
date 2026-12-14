@@ -223,3 +223,23 @@
     .termine-agenda, .termine-monatsliste { display: none !important; }
     .mod-termine .termine-tabelle { display: block !important; }
 }
+
+/* Reminders by push message (#termine_erinnerung#) */
+.termine-erinnerung { margin: 14px 0; border: 1px solid #d5d9d5; border-radius: 12px; background: #fff; }
+.termine-erinnerung[hidden] { display: none; }
+.termine-erinnerung > summary { padding: 12px 16px; cursor: pointer; font-weight: 600; list-style: none; }
+.termine-erinnerung > summary::-webkit-details-marker { display: none; }
+.termine-erinnerung > summary::after { content: "\25BE"; float: right; transition: transform .15s; }
+.termine-erinnerung[open] > summary::after { transform: rotate(180deg); }
+.termine-erinnerung .te-inhalt { padding: 0 16px 14px; }
+.termine-erinnerung .te-status { margin: 0 0 10px; font-weight: 600; }
+.termine-erinnerung .te-felder { display: grid; gap: 10px; margin-bottom: 12px; }
+.termine-erinnerung .te-feld { display: grid; gap: 4px; }
+.termine-erinnerung select { width: 100%; padding: 10px; font-size: 1em; }
+.termine-erinnerung .te-gruppen { border: 0; padding: 0; margin: 0; }
+.termine-erinnerung .te-gruppe { display: block; padding: 6px 0; }
+.termine-erinnerung .te-aktionen { display: flex; flex-wrap: wrap; gap: 8px; }
+.termine-erinnerung button { padding: 10px 18px; font-size: 1em; cursor: pointer; }
+.termine-erinnerung .te-hinweis { margin: 10px 0 0; font-size: .85em; color: #555; }
+.termine-erinnerung .te-gruppen .te-hinweis { margin: 0 0 4px; }
+@media print { .termine-erinnerung { display: none !important; } }

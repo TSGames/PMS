@@ -85,6 +85,8 @@ final class Access
      */
     public static function grant(string $entered, string $ip): string
     {
+        // Only a keyed hash of the address is kept, and only for an hour
+        $ip = hash_hmac('sha256', $ip, Albums::setting('secret') ?: 'pms-galerie');
         Db::execute('DELETE FROM ' . Db::table(Albums::ATTEMPT) . ' WHERE time < :time', ['time' => time() - 3600]);
         $attempts = (int)Db::value(
             'SELECT COUNT(*) FROM ' . Db::table(Albums::ATTEMPT) . ' WHERE ip = :ip',

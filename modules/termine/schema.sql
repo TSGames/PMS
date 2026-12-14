@@ -64,3 +64,39 @@ INSERT OR IGNORE INTO {prefix}mod_termine_event_group (event, grp)
 SELECT e.id, g.id FROM {prefix}mod_termine_event e JOIN {prefix}mod_termine_group g ON g.slug = 'bergfreunde' WHERE e.bergfreunde = 1;
 
 UPDATE {prefix}mod_termine_event SET chor = 0, bergfreunde = 0 WHERE chor != 0 OR bergfreunde != 0;
+
+-- 1.9: reminders by Web Push. Subscriptions are anonymous (no member, no
+-- login): the push address of a browser plus what it wants. probe_lead and
+-- veranstaltung_lead are the minutes before the start (0 = no reminder for
+-- that kind), grp_ids the chosen groups as "1,3" (empty = all). page is the
+-- site path the notification opens; changed starts the clock for new
+-- settings, so a change never fires reminders that were due before it.
+CREATE TABLE IF NOT EXISTS {prefix}mod_termine_push (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  probe_lead INTEGER NOT NULL DEFAULT 0,
+  veranstaltung_lead INTEGER NOT NULL DEFAULT 0,
+  grp_ids TEXT NOT NULL DEFAULT '',
+  page TEXT NOT NULL DEFAULT '/',
+  created INTEGER NOT NULL DEFAULT 0,
+  changed INTEGER NOT NULL DEFAULT 0
+);
+
+-- Which reminder went to which subscription; stamp is "date time" of the
+-- entry, so a rescheduled entry is reminded again
+CREATE TABLE IF NOT EXISTS {prefix}mod_termine_push_sent (
+  sub INTEGER NOT NULL,
+  event INTEGER NOT NULL,
+  lead INTEGER NOT NULL,
+  stamp TEXT NOT NULL,
+  PRIMARY KEY (sub, event, lead, stamp)
+);
+
+-- Requests per hour against abuse: a keyed hash of the address, never the
+-- address itself; the cron job deletes rows after an hour
+CREATE TABLE IF NOT EXISTS {prefix}mod_termine_push_attempt (
+  ip TEXT NOT NULL,
+  time INTEGER NOT NULL
+);

@@ -116,6 +116,7 @@ anlegen“ übernimmt eine Angabe in die gepflegten Orte.
 | `#termine_<kennung>#` | die kommenden Termine einer Gruppe, vergangene eingeklappt darunter |
 | `#termine_kalender_<kennung>#` | der Kalender einer Gruppe; Einträge zeigen bis zu zwei Zeilen, Antippen öffnet alle Angaben |
 | `#probenplan_<kennung>#` | zwei Sätze: nächste Singstunde und nächster Termin einer Gruppe |
+| `#termine_erinnerung#` | Aufklappmenü „Erinnerungen aufs Handy“ (steckt auch in `#termine#`) |
 
 Mit den Kennungen `chor` und `bergfreunde` ersetzen `#probenplan_chor#`
 und `#probenplan_bergfreunde#` die bisherigen Variablen
@@ -123,7 +124,7 @@ und `#probenplan_bergfreunde#` die bisherigen Variablen
 demselben Wortlaut („Die nächste Singstunde ist am Freitag, dem 04.12.2026
 in Wernshausen“ / „Nächster Termin ist am …: 16 Uhr: …“). Ein Platzhalter
 mit unbekannter Kennung zeigt einen Hinweis und steht im Protokoll. Die
-Kennungen `naechste`, `liste` und `kalender` sind vergeben, ebenso alles,
+Kennungen `naechste`, `liste`, `kalender` und `erinnerung` sind vergeben, ebenso alles,
 was mit `kalender_` beginnt.
 
 Auf dem Handy (bis 600 Pixel Breite) erscheinen Listen als Karten mit
@@ -159,6 +160,35 @@ neues Jahr. Ein Termin, den zwei Pläne enthalten, gehört danach beiden
 Gruppen; ein zweiter Lauf legt nichts doppelt an. Die bisherige Regel
 „Plan ohne eigene weitere Termine übernimmt die der Chorgemeinschaft“ ist
 die Einstellung „Veranstaltungen von“ der Gruppe.
+
+### Erinnerungen aufs Handy
+
+Mitglieder können sich vor Proben und Veranstaltungen per Push-Nachricht
+erinnern lassen, ohne App und ohne Anmeldung. Im Menü „Erinnerungen aufs
+Handy“ (`#termine_erinnerung#`, auch Teil von `#termine#`) wählt jeder
+getrennt für Proben und Veranstaltungen, wie lange vorher (1, 2, 3, 12
+Stunden, 1, 2, 3 Tage, 1 Woche oder keine Erinnerung), bei mehreren Gruppen
+auch für welche. „Erinnerungen aktivieren“ fragt den Browser nach der
+Erlaubnis. Auf Android geht das im normalen Browser; das iPhone kennt Push
+nur für Seiten, die zum Home-Bildschirm hinzugefügt wurden. Ein Browser
+ohne Push-Unterstützung sieht das Menü gar nicht.
+
+Gespeichert wird kein Name, nur die Adresse des Browsers beim
+Benachrichtigungsdienst (Google, Mozilla, Apple, Microsoft) und die Auswahl.
+„Ausschalten“ löscht sie. Der Server verschickt alle 15 Minuten, was fällig
+ist, je Termin und Gerät einmal; ein neu eingestelltes Gerät bekommt keine
+Erinnerung nachgereicht, deren Zeitpunkt schon vorbei ist. Termine ohne
+Uhrzeit zählen als 12 Uhr und werden nur mit mindestens einem Tag Vorlauf
+erinnert. Wird ein Termin verschoben, kommt die Erinnerung neu.
+
+Im Reiter „Erinnerungen“ des Backends stehen die Zahl der Geräte und ein
+Formular „Nachricht an alle senden“ (zum Beispiel „Probe heute fällt aus“).
+
+Gegen Missbrauch gilt: höchstens 20 schreibende Anfragen je Adresse und
+Stunde (gezählt wird nur ein Hash der IP mit dem Schlüssel der Website,
+eine Stunde lang), höchstens 3000 Abos, und als Ziel nur die Dienste der
+Browser. In die Datenschutzerklärung gehört ein Satz dazu: Erinnerungen sind
+freiwillig, anonym und jederzeit abstellbar.
 
 Version 1.0 kannte nur die festen Gruppen Chorgemeinschaft und
 Bergfreunde. Beim Aktualisieren werden daraus die Gruppen `chor` und
@@ -267,6 +297,9 @@ modules/<kennung>/
   `'probenplan_' => [View::class, 'summary']` ruft für `#probenplan_chor#`
   `View::summary('chor')` auf. Gibt die Methode `null` zurück, bleibt der
   Platzhalter als Text stehen. Feste Platzhalter werden zuerst ersetzt.
+- Eine regelmäßige Aufgabe meldet `cron` an (`[Klasse::class, 'methode']`,
+  bekommt die aktuelle Zeit). `cron.php` ruft sie alle 15 Minuten auf, sie
+  entscheidet selbst, ob etwas fällig ist, und muss beliebig oft laufen dürfen.
 - Eigene Adressen ohne Seitenrahmen (ein Bild, JSON) meldet `endpoints`
   an: öffentlich unter `module.php?m=<kennung>&e=<name>`, der Endpunkt
   prüft den Zugang selbst. `admin_endpoints` antworten unter

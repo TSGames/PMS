@@ -20,7 +20,7 @@ final class Events
     public const TYPES = ['probe' => 'Probe', 'veranstaltung' => 'Veranstaltung'];
 
     /** Group ids that would clash with the fixed placeholders #termine_naechste# etc. */
-    public const RESERVED_SLUGS = ['naechste', 'liste', 'kalender'];
+    public const RESERVED_SLUGS = ['naechste', 'liste', 'kalender', 'erinnerung'];
 
     private const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 

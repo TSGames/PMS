@@ -32,7 +32,7 @@ final class Backend extends Controller
         'titel' => 'Veranstaltung ohne Titel',
     ];
 
-    private const TABS = ['events' => 'Termine', 'groups' => 'Gruppen', 'places' => 'Orte', 'xlsx' => 'XLSX-Import', 'import' => 'Altdaten übernehmen'];
+    private const TABS = ['events' => 'Termine', 'groups' => 'Gruppen', 'places' => 'Orte', 'xlsx' => 'XLSX-Import', 'push' => 'Erinnerungen', 'import' => 'Altdaten übernehmen'];
 
     /** Session key holding the sheets of the uploaded file between the wizard steps. */
     private const XLSX_SESSION = 'mod_termine_xlsx';
@@ -84,6 +84,12 @@ final class Backend extends Controller
         }
         if (Request::submitted('legacy_import')) {
             $this->runImport();
+        }
+        if (Request::submitted('push_message')) {
+            $page = $this->sendPushMessage();
+            if ($page !== null) {
+                return $page;
+            }
         }
         if (Request::submitted('places_split')) {
             $this->splitPlaceTimes();
@@ -149,6 +155,7 @@ final class Backend extends Controller
             'groups' => $this->groupsOverview(),
             'places' => $this->placesOverview(),
             'import' => $this->importOverview(),
+            'push' => $this->remindersOverview(),
             'xlsx' => isset($_SESSION[self::XLSX_SESSION]) ? $this->xlsxMappingForm() : $this->xlsxUploadForm(),
             default => $this->eventsOverview(),
         };
@@ -1405,6 +1412,66 @@ final class Backend extends Controller
             . Form::card(
                 Form::section('', $fields),
                 '<div class="form-actions"><input type="submit" name="legacy_import" value="Übernehmen"></div>'
+            )
+            . Html::formClose();
+    }
+
+    // -----------------------------------------------------------------
+    // Reminders
+    // -----------------------------------------------------------------
+
+    /** Message from the maintainers to every device that has reminders on. */
+    private function sendPushMessage(): ?string
+    {
+        if (!$this->checkToken()) {
+            return null;
+        }
+
+        $title = Request::string('push_title');
+        $body = Request::string('push_body');
+        if ($title === '' || mb_strlen($title) > 80) {
+            Errors::add('push_title', 'Bitte geben Sie eine Überschrift mit höchstens 80 Zeichen an.');
+        }
+        if (mb_strlen($body) > 200) {
+            Errors::add('push_body', 'Der Text darf höchstens 200 Zeichen lang sein.');
+        }
+        if (Errors::has()) {
+            return $this->remindersOverview($title, $body);
+        }
+
+        $result = Reminders::broadcast($title, $body);
+        Flash::success($result['sent'] === 1 ? 'Nachricht an 1 Gerät gesendet.' : 'Nachricht an ' . $result['sent'] . ' Geräte gesendet.'
+            . ($result['failed'] > 0 ? ' ' . $result['failed'] . ' nicht erreichbar.' : ''));
+        $this->redirect(['tab' => 'push']);
+    }
+
+    private function remindersOverview(string $title = '', string $body = ''): string
+    {
+        $stats = Reminders::statistics();
+
+        $overview = '<p><strong>' . $stats['devices'] . '</strong> '
+            . ($stats['devices'] === 1 ? 'Gerät hat' : 'Geräte haben') . ' Erinnerungen eingeschaltet: '
+            . $stats['probe'] . ' für Proben, ' . $stats['veranstaltung'] . ' für Veranstaltungen.</p>'
+            . '<p>Die Mitglieder schalten die Erinnerungen selbst ein, über das Menü „Erinnerungen aufs Handy“ '
+            . 'im Platzhalter <code>#termine#</code> oder einzeln mit <code>#termine_erinnerung#</code>. '
+            . 'Es wird kein Name gespeichert, nur die Adresse des Browsers beim Benachrichtigungsdienst. '
+            . 'Verschickt wird alle 15 Minuten, je Termin einmal.</p>';
+
+        $fields = Form::field('Überschrift', Html::input('push_title', $title, ['id' => 'push_title', 'maxlength' => 80]), [
+            'name' => 'push_title',
+            'hint' => 'Zum Beispiel „Probe heute fällt aus“.',
+        ]) . Form::field('Text (optional)', Html::input('push_body', $body, ['id' => 'push_body', 'maxlength' => 200]), [
+            'name' => 'push_body',
+            'hint' => 'Kurz halten; erscheint unter der Überschrift.',
+        ]);
+
+        return Components::pageHeader('Termine', 'Erinnerungen per Push-Nachricht.')
+            . $this->tabs('push')
+            . Form::card(Form::section('Stand', $overview))
+            . Html::formOpen($this->action(), ['tab' => 'push'])
+            . Form::card(
+                Form::section('Nachricht an alle senden', $fields),
+                '<div class="form-actions"><input type="submit" name="push_message" value="Senden"></div>'
             )
             . Html::formClose();
     }

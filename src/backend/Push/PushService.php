@@ -43,6 +43,19 @@ final class PushService
         return self::keys()['publicKey'];
     }
 
+    /**
+     * Keys of a Web Push subscription: base64url, the public key an
+     * uncompressed point (65 bytes, first byte 4), the auth secret 16 bytes.
+     */
+    public static function validKeys(string $p256dh, string $auth): bool
+    {
+        $decode = static fn(string $value): string => (string)base64_decode(strtr($value, '-_', '+/'), true);
+
+        return preg_match('/^[A-Za-z0-9_-]+$/', $p256dh . $auth) === 1
+            && strlen($decode($p256dh)) === 65 && $decode($p256dh)[0] === "\x04"
+            && strlen($decode($auth)) === 16;
+    }
+
     /** Speichert das Abo eines Geräts; ein schon bekanntes wird übernommen. */
     public static function subscribe(int $userId, string $endpoint, string $p256dh, string $auth): bool
     {
@@ -141,15 +154,38 @@ final class PushService
 
         $message = (string)json_encode($payload);
         foreach ($subscriptions as $row) {
-            $webPush->queueNotification(Subscription::create([
-                'endpoint' => (string)$row->endpoint,
-                'publicKey' => (string)$row->p256dh,
-                'authToken' => (string)$row->auth,
-                'contentEncoding' => 'aes128gcm',
-            ]), $message);
+            // Malformed keys make the push library throw while sending, and
+            // that would stop every other recipient too. Such a subscription
+            // can never work: drop it.
+            if (!self::validKeys((string)$row->p256dh, (string)$row->auth)) {
+                Db::execute('DELETE FROM ' . Db::table($table) . ' WHERE endpoint = :endpoint', ['endpoint' => (string)$row->endpoint]);
+                $result['removed']++;
+                continue;
+            }
+            try {
+                $webPush->queueNotification(Subscription::create([
+                    'endpoint' => (string)$row->endpoint,
+                    'publicKey' => (string)$row->p256dh,
+                    'authToken' => (string)$row->auth,
+                    'contentEncoding' => 'aes128gcm',
+                ]), $message);
+            } catch (\Throwable $error) {
+                $result['failed']++;
+                error_log('PMS Push: Abo übersprungen: ' . $error->getMessage());
+            }
         }
 
-        foreach ($webPush->flush() as $report) {
+        // Rows without keys were dropped above; sending itself may still throw
+        // on a library error - report what was done so far instead of dying
+        try {
+            $reports = iterator_to_array($webPush->flush(), false);
+        } catch (\Throwable $error) {
+            error_log('PMS Push: Versand abgebrochen: ' . $error->getMessage());
+            $result['failed'] += max(0, count($subscriptions) - $result['removed'] - $result['failed']);
+            return $result;
+        }
+
+        foreach ($reports as $report) {
             if ($report->isSuccess()) {
                 $result['sent']++;
                 continue;
