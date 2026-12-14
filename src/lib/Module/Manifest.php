@@ -28,6 +28,10 @@ namespace Pms\Module;
  *         // CSRF token on POST. The method sends headers and output itself.
  *         'endpoints' => ['bild' => [Front::class, 'image']],
  *         'admin_endpoints' => ['upload' => [Api::class, 'upload']],
+ *         // Called by cron.php every 15 minutes (see entrypoint.sh) for every
+ *         // site with the module enabled. It decides itself whether
+ *         // something is due and must be safe to run any number of times.
+ *         'cron' => [Reminders::class, 'run'],
  *         // Section on the page for pictures shared from a phone (share
  *         // target): returns HTML or null; its script receives the files
  *         // through the event "pms-shared-files" (see js/admin-share.js)
@@ -51,6 +55,7 @@ final class Manifest
      * @param array<string, array{0: string, 1: string}> $endpoints name => target, public
      * @param array<string, array{0: string, 1: string}> $adminEndpoints name => target, logged in only
      * @param array{0: string, 1: string}|null $share Section of the share page
+     * @param array{0: string, 1: string}|null $cron Periodic job, see runCron()
      */
     private function __construct(
         public readonly string $id,
@@ -67,6 +72,7 @@ final class Manifest
         public readonly array $endpoints = [],
         public readonly array $adminEndpoints = [],
         public readonly ?array $share = null,
+        public readonly ?array $cron = null,
     ) {
     }
 
@@ -112,6 +118,7 @@ final class Manifest
             $endpoints,
             $adminEndpoints,
             self::targets(['share' => $data['share'] ?? null], '/^share$/', $namespace)['share'] ?? null,
+            self::targets(['cron' => $data['cron'] ?? null], '/^cron$/', $namespace)['cron'] ?? null,
         );
     }
 

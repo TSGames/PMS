@@ -317,6 +317,30 @@ final class Registry
     }
 
     /**
+     * Runs the periodic job of every enabled module (manifest "cron"). A
+     * failing job is logged and never stops the others.
+     *
+     * @return list<string> ids of the modules whose job ran
+     */
+    public static function runCron(int $now): array
+    {
+        $ran = [];
+        foreach (self::active() as $id => $manifest) {
+            if ($manifest->cron === null || !is_callable($manifest->cron)) {
+                continue;
+            }
+            try {
+                [$class, $method] = $manifest->cron;
+                $class::$method($now);
+                $ran[] = $id;
+            } catch (\Throwable $error) {
+                error_log('PMS module cron failed (' . $id . '): ' . $error->getMessage());
+            }
+        }
+        return $ran;
+    }
+
+    /**
      * Address of a public endpoint, not escaped.
      *
      * @param array<string, string|int> $params

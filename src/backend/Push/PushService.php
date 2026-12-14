@@ -104,11 +104,26 @@ final class PushService
     }
 
     /**
+     * To subscriptions kept elsewhere - a module that has its own, anonymous
+     * ones. The rows need endpoint, p256dh and auth; one the push service no
+     * longer knows is deleted from $table.
+     *
      * @param list<object> $subscriptions
-     * @param array{title: string, body: string, url: string} $payload
+     * @param array{title: string, body: string, url: string, tag?: string} $payload
+     * @param string $table Table without prefix, with the column "endpoint"
      * @return array{sent: int, failed: int, removed: int}
      */
-    private static function send(array $subscriptions, array $payload): array
+    public static function sendToRows(array $subscriptions, array $payload, string $table): array
+    {
+        return self::send($subscriptions, $payload, $table);
+    }
+
+    /**
+     * @param list<object> $subscriptions
+     * @param array{title: string, body: string, url: string, tag?: string} $payload
+     * @return array{sent: int, failed: int, removed: int}
+     */
+    private static function send(array $subscriptions, array $payload, string $table = 'push_subscriptions'): array
     {
         $result = ['sent' => 0, 'failed' => 0, 'removed' => 0];
         if ($subscriptions === []) {
@@ -144,7 +159,7 @@ final class PushService
             // nicht mehr, weitere Versuche wären sinnlos
             if ($report->isSubscriptionExpired()) {
                 Db::execute(
-                    'DELETE FROM ' . Db::table('push_subscriptions') . ' WHERE endpoint = :endpoint',
+                    'DELETE FROM ' . Db::table($table) . ' WHERE endpoint = :endpoint',
                     ['endpoint' => $report->getEndpoint()]
                 );
                 $result['removed']++;

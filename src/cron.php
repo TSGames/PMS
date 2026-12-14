@@ -1,6 +1,6 @@
 <?php
 /**
- * Zeitgesteuerte Aufgaben - derzeit der Wochenbericht.
+ * Zeitgesteuerte Aufgaben - der Wochenbericht und die Aufgaben der Module.
  *
  * entrypoint.sh ruft das Skript im Container alle 15 Minuten auf. Es tut
  * nur etwas, wenn eine Aufgabe fällig ist, und darf deshalb beliebig oft
@@ -28,9 +28,17 @@ require __DIR__ . '/functions_global.php';
 use Pms\Backend\Http\Routes;
 use Pms\Backend\Push\PushService;
 use Pms\Backend\Report\WeeklyReport;
+use Pms\Module\Registry;
 
 $force = in_array('--force', $argv, true);
 $now = time();
+
+// Enabled modules bring periodic jobs of their own (manifest "cron"); they
+// decide themselves whether something is due, so --force does not concern them
+Registry::boot();
+foreach (Registry::runCron($now) as $module) {
+    fwrite(STDOUT, '[cron] Modul ' . $module . ": Aufgabe ausgeführt\n");
+}
 
 if (!$force && !WeeklyReport::isDue($now)) {
     exit(0);
