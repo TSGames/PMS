@@ -332,7 +332,8 @@
 			}
 			$date='';
 			if($what=='item')
-				$date='<div class="pms-item-date">'.make_date($a->time,0).'</div>';
+				// Date only: the time of day says nothing in a list of articles
+				$date='<div class="pms-item-date">'.make_date($a->time,0,0,1).'</div>';
 			$str.="<div class=\"pms-item-info\"><div class=\"pms-item-title item_link\">".make_link($a->name,"",$a->$link1,$a->$link2,$a->$link3)
 ."</div>".$rate."<div class=\"".$desc_class."\">
 ".make_dynamic($desc)."</div>".$date."</div></div>
