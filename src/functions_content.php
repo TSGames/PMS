@@ -331,9 +331,8 @@
 				$desc_class.=" pms-item-meta--content";
 			}
 			$date='';
-			// Date only: the time of day says nothing in a list of articles.
-			// An item titled with a date ("24.11.26", the news archive) needs no second one.
-			if($what=='item' && !preg_match('/^\s*\d{1,2}\.\d{1,2}\.(\d{2}|\d{4})(\D|$)/',(string)$a->name))
+			if($what=='item')
+				// Date only: the time of day says nothing in a list of articles
 				$date='<div class="pms-item-date">'.make_date($a->time,0,0,1).'</div>';
 			$str.="<div class=\"pms-item-info\"><div class=\"pms-item-title item_link\">".make_link($a->name,"",$a->$link1,$a->$link2,$a->$link3)
 ."</div>".$rate."<div class=\"".$desc_class."\">
