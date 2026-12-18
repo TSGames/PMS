@@ -16,9 +16,25 @@ $base = $directory === '/' ? '' : $directory;
 
 header('Content-Type: application/manifest+json');
 
+// The app carries the name of the website (setting "Website-Name"); without a
+// database or a name it stays "PMS Administration"
+$siteName = '';
+try {
+    define('PMS_FRONTEND', 1);
+    require __DIR__ . '/bootstrap.php';
+    require __DIR__ . '/functions.php';
+    $siteName = trim((string)($config_values->name ?? ''));
+} catch (\Throwable $e) {
+    $siteName = '';
+}
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
+header('Content-Type: application/manifest+json');
+
 echo json_encode([
-    'name' => 'PMS Administration',
-    'short_name' => 'PMS Admin',
+    'name' => $siteName !== '' ? $siteName . ' - Verwaltung' : 'PMS Administration',
+    'short_name' => $siteName !== '' ? $siteName : 'PMS Admin',
     'description' => 'Backend zur Pflege von Kategorien, Inhalten, Benutzern und Einstellungen.',
     'start_url' => $base . '/admin',
     'scope' => $base . '/admin',

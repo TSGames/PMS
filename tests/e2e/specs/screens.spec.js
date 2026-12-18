@@ -98,3 +98,10 @@ test('Aktiver Navigationspunkt wird markiert', async ({ page }) => {
   await page.goto('admin/kategorien');
   await expect(page.locator('.nav-item.active .nav-label')).toHaveText('Kategorien');
 });
+
+test('Die Web-App heißt wie die Website', async ({ request }) => {
+  const manifest = await (await request.get('manifest.php')).json();
+  expect(manifest.short_name).toBe('PMS Mock-Website');
+  expect(manifest.name).toBe('PMS Mock-Website - Verwaltung');
+  expect(manifest.start_url).toMatch(/\/admin$/);
+});
