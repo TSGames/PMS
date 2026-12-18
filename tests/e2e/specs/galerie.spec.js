@@ -301,6 +301,19 @@ test('Interne Alben sind ohne Zugang unsichtbar, der QR-Link schaltet sie frei',
   await guest.goto('index.php?item=2&album=2026_02_10_trauerfeier');
   await expect(guest.locator('body')).not.toContainText('Trauerfeier');
 
+  // A link to the internal album asks for the code and opens the album afterwards
+  const linked = await browser.newContext();
+  const guestLink = await linked.newPage();
+  await guestLink.goto('index.php?item=2&album=2026_02_10_trauerfeier');
+  await expect(guestLink.locator('.galerie-locked')).toBeVisible();
+  await expect(guestLink.locator('body')).not.toContainText('Trauerfeier');
+  await guestLink.fill('.galerie-access input[name="code"]', 'chor-2026');
+  await guestLink.locator('.galerie-access button[type=submit]').click();
+  await expect(guestLink).toHaveURL(/album=2026_02_10_trauerfeier$/);
+  await expect(guestLink.locator('.galerie-locked')).toHaveCount(0);
+  await expect(guestLink.locator('body')).toContainText('Trauerfeier');
+  await linked.close();
+
   // Wrong code: message; right code via the form opens it
   await guest.goto('index.php?item=2');
   await guest.locator('.galerie-access summary').click();

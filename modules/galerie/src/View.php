@@ -36,6 +36,15 @@ final class View
                     . self::albumHtml($album, true)
                     . '</div>';
             }
+            // A link to an internal album: ask for the code. An unknown address gets
+            // the same answer, so nobody can find out which albums exist.
+            if (Access::code() !== '' && ($album === null || (int)$album->intern === 1)) {
+                return '<div class="galerie">'
+                    . '<p class="galerie-back"><a href="' . self::e(self::pageUrl(null)) . '">&#8249; Alle Alben</a></p>'
+                    . '<p class="galerie-locked">Dieses Album ist nur mit Zugangscode erreichbar.</p>'
+                    . self::accessBox(false, true)
+                    . '</div>';
+            }
         }
 
         $byYear = [];
@@ -201,7 +210,7 @@ final class View
     }
 
     /** Small form for the access code; only where a code is set and needed. */
-    private static function accessBox(bool $internal): string
+    private static function accessBox(bool $internal, bool $open = false): string
     {
         if (Access::code() === '') {
             return '';
@@ -221,7 +230,7 @@ final class View
 
         $failed = ($_GET['zugang'] ?? '') === 'fehler';
         $expired = ($_GET['zugang'] ?? '') === 'abgelaufen';
-        return '<details class="galerie-access"' . ($failed ? ' open' : '') . ' data-galerie-restore' . ($expired ? ' data-expired' : '') . '>'
+        return '<details class="galerie-access"' . ($failed || $open ? ' open' : '') . ' data-galerie-restore' . ($expired ? ' data-expired' : '') . '>'
             . '<summary>Zugangscode eingeben</summary>'
             . '<form method="post" action="' . $action . '">'
             . '<input type="hidden" name="ziel" value="' . self::e($here) . '">'
