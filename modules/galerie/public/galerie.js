@@ -121,7 +121,70 @@
         });
     }
 
+    var KEEP = 'pms-galerie-zugang';
+
+    function stored(value) {
+        try {
+            if (value === null) {
+                window.localStorage.removeItem(KEEP);
+                return '';
+            }
+            if (value !== undefined) {
+                window.localStorage.setItem(KEEP, value);
+            }
+            return window.localStorage.getItem(KEEP) || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    // Members scan the QR code once: the browser keeps the access and
+    // asks the server for the cookie again if it is gone.
+    function keepAccess() {
+        var keep = document.querySelector('[data-galerie-keep]');
+        if (keep) {
+            stored(keep.getAttribute('data-galerie-keep'));
+            keep.addEventListener('submit', function () {
+                stored(null);
+            });
+            return;
+        }
+
+        var box = document.querySelector('[data-galerie-restore]');
+        if (!box) {
+            return;
+        }
+        if (box.hasAttribute('data-expired')) {
+            stored(null);
+            return;
+        }
+        var token = stored();
+        if (!token) {
+            return;
+        }
+        // One attempt per tab; a wrong token must never loop
+        try {
+            if (window.sessionStorage.getItem(KEEP)) {
+                return;
+            }
+            window.sessionStorage.setItem(KEEP, '1');
+        } catch (e) {
+            return;
+        }
+        var form = box.querySelector('form');
+        if (!form) {
+            return;
+        }
+        var field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = 'token';
+        field.value = token;
+        form.appendChild(field);
+        form.submit();
+    }
+
     function start() {
+        keepAccess();
         // The chosen year in view, even far along the row of years
         var active = document.querySelector('.galerie-years .is-active');
         if (active && active.parentNode.scrollWidth > active.parentNode.clientWidth) {

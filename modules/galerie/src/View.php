@@ -210,7 +210,7 @@ final class View
         $action = self::e(Registry::endpointUrl('galerie', 'zugang'));
 
         if ($internal && !Access::mayMaintain()) {
-            return '<form class="galerie-access" method="post" action="' . $action . '">'
+            return '<form class="galerie-access" method="post" action="' . $action . '" data-galerie-keep="' . self::e(Access::currentToken()) . '">'
                 . '<input type="hidden" name="ziel" value="' . self::e($here) . '">'
                 . '<button type="submit" name="abmelden" value="1" class="galerie-link">Zugang zu internen Alben auf diesem Gerät beenden</button>'
                 . '</form>';
@@ -220,7 +220,8 @@ final class View
         }
 
         $failed = ($_GET['zugang'] ?? '') === 'fehler';
-        return '<details class="galerie-access"' . ($failed ? ' open' : '') . '>'
+        $expired = ($_GET['zugang'] ?? '') === 'abgelaufen';
+        return '<details class="galerie-access"' . ($failed ? ' open' : '') . ' data-galerie-restore' . ($expired ? ' data-expired' : '') . '>'
             . '<summary>Zugangscode eingeben</summary>'
             . '<form method="post" action="' . $action . '">'
             . '<input type="hidden" name="ziel" value="' . self::e($here) . '">'

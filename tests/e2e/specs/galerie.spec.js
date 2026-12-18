@@ -320,12 +320,26 @@ test('Interne Alben sind ohne Zugang unsichtbar, der QR-Link schaltet sie frei',
   await expect(phone.locator('.galerie-card')).toHaveCount(2);
   expect((await phone.request.get(`module.php?m=galerie&e=bild&id=${picture}`)).status()).toBe(200);
 
-  // A new code ends every access granted so far
+  // The browser keeps the access: if the cookie is gone, the next visit gets it back without scanning again
+  expect(await phone.evaluate(() => window.localStorage.getItem('pms-galerie-zugang'))).toMatch(/^[0-9a-f]{64}$/);
+  await scanner.clearCookies();
+  const again = await scanner.newPage();
+  await again.goto('index.php?item=2');
+  await expect(again.locator('.galerie-card')).toHaveCount(2);
+  await expect(again).not.toHaveURL(/zugang=/);
+  expect((await again.request.get(`module.php?m=galerie&e=bild&id=${picture}`)).status()).toBe(200);
+
+  // A new code ends every access granted so far, kept ones included
   await page.goto('admin/modul/galerie?tab=access');
   await submit(page, 'button[name="access_code"][value="generate"]');
   await phone.reload();
   await expect(phone.locator('.galerie-card')).toHaveCount(1);
   expect((await phone.request.get(`module.php?m=galerie&e=bild&id=${picture}`)).status()).toBe(404);
+  await scanner.clearCookies();
+  const stale = await scanner.newPage();
+  await stale.goto('index.php?item=2');
+  await expect(stale.locator('.galerie-card')).toHaveCount(1);
+  await expect.poll(() => stale.evaluate(() => window.localStorage.getItem('pms-galerie-zugang'))).toBeNull();
 
   await visitor.close();
   await scanner.close();

@@ -63,6 +63,16 @@ final class Front
             return;
         }
 
+        // The browser hands back what it kept (localStorage) after the cookie was lost
+        $token = $_POST['token'] ?? '';
+        if (is_string($token) && $token !== '') {
+            if (!Access::restore($token)) {
+                $target .= (str_contains($target, '?') ? '&' : '?') . 'zugang=abgelaufen';
+            }
+            self::redirect($target);
+            return;
+        }
+
         $error = is_string($code) && $code !== ''
             ? Access::grant($code, (string)($_SERVER['REMOTE_ADDR'] ?? ''))
             : 'Bitte den Zugangscode eingeben.';

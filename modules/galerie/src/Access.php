@@ -105,14 +105,46 @@ final class Access
             return 'Der Zugangscode stimmt nicht.';
         }
 
-        setcookie(self::COOKIE, self::token(Albums::setting('secret')), [
+        self::setCookie(self::token(Albums::setting('secret')));
+        return '';
+    }
+
+    private static function setCookie(string $value): void
+    {
+        setcookie(self::COOKIE, $value, [
             'expires' => time() + 365 * 86400,
             'path' => Url::base() . '/',
             'secure' => self::https(),
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
-        return '';
+    }
+
+    /**
+     * The value the browser may keep (localStorage) to get the cookie back
+     * when it was lost, e.g. in an installed web app or after the browser
+     * cleaned up. It is the cookie value: it only opens internal albums and
+     * stops working when the code is changed.
+     */
+    public static function currentToken(): string
+    {
+        $secret = Albums::setting('secret');
+        return self::code() !== '' && $secret !== '' ? self::token($secret) : '';
+    }
+
+    /**
+     * Sets the cookie again for a token kept in the browser.
+     *
+     * @return bool False if the token is outdated (code was changed)
+     */
+    public static function restore(string $token): bool
+    {
+        $current = self::currentToken();
+        if ($current === '' || !hash_equals($current, $token)) {
+            return false;
+        }
+        self::setCookie($current);
+        return true;
     }
 
     /** Ends the access of this browser. */
